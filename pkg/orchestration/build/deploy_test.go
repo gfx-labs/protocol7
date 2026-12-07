@@ -117,6 +117,9 @@ func (f *fakeGitHub) commit(name string, files map[string]string, parents ...str
 func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if strings.Contains(r.URL.EscapedPath(), "%") {
+		f.t.Errorf("an encoded path reaches GitHub: %s", r.URL.EscapedPath())
+	}
 	prefix := "/repos/" + f.repo
 	path := strings.TrimPrefix(r.URL.Path, prefix)
 	var body map[string]any

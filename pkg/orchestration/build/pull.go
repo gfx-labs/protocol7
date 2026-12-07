@@ -59,7 +59,7 @@ func (a *PullActivities) BranchHead(ctx context.Context, request BranchRequest) 
 	var branch struct {
 		Commit struct{ SHA string } `json:"commit"`
 	}
-	if err := a.GitHub.Do(ctx, "GET", "/repos/"+request.Repository+"/branches/"+url.PathEscape(request.Branch), nil, &branch); err != nil {
+	if err := a.GitHub.Do(ctx, "GET", "/repos/"+request.Repository+"/branches/"+branchPath(request.Branch), nil, &branch); err != nil {
 		return "", githubapi.Settle(err)
 	}
 	if !commitPattern.MatchString(branch.Commit.SHA) {
@@ -166,7 +166,7 @@ func (a *PullActivities) PinBranch(ctx context.Context, request PinRequest) (str
 	if err := a.GitHub.Do(ctx, "POST", prefix+"commits", map[string]any{"message": pinMessage(head), "tree": updated.SHA, "parents": []string{head}}, &commit); err != nil {
 		return "", githubapi.Settle(err)
 	}
-	if err := a.GitHub.Do(ctx, "PATCH", prefix+"refs/heads/"+url.PathEscape(request.Branch), map[string]any{"sha": commit.SHA, "force": false}, nil); err != nil {
+	if err := a.GitHub.Do(ctx, "PATCH", prefix+"refs/heads/"+branchPath(request.Branch), map[string]any{"sha": commit.SHA, "force": false}, nil); err != nil {
 		return "", githubapi.Settle(err)
 	}
 	return commit.SHA, nil
@@ -213,4 +213,15 @@ func (a *PullActivities) manifestFiles(ctx context.Context, prefix, commit strin
 		files[entry.Path], modes[entry.Path] = string(content), entry.Mode
 	}
 	return files, modes, listing.SHA, nil
+}
+
+// branchPath escapes each segment of a branch name and keeps its slashes. GitHub
+// takes a branch with a slash in the path unescaped, and a gateway that refuses
+// an encoded separator (PDP's scoped bindings refuse any "%") then admits it.
+func branchPath(branch string) string {
+	segments := strings.Split(branch, "/")
+	for i, segment := range segments {
+		segments[i] = url.PathEscape(segment)
+	}
+	return strings.Join(segments, "/")
 }
