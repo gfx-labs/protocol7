@@ -151,7 +151,7 @@ func (m *Manager) Open(ctx context.Context, request domain.SessionRequest) (doma
 	// An earlier attempt may have placed some inputs. Each is recorded as it
 	// is placed, so its commit is resolved once.
 	for index := len(rec.Inputs); index < len(rec.Request.Inputs); index++ {
-		resolved, err := materialize(ctx, m.workspace(rec.ID), rec.Request.Inputs[index])
+		resolved, err := materialize(ctx, m.workspace(rec.ID), m.gitCacheDir(), rec.Request.Inputs[index])
 		if err != nil {
 			return handle, fmt.Errorf("open session %s: %w", rec.ID, err)
 		}
