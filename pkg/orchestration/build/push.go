@@ -31,13 +31,23 @@ type Starter interface {
 }
 
 // PushHandler turns pushes to the configured branch into main builds. Main
-// builds only warm the cache and make digests available in zot. Nothing is
-// committed.
+// builds only warm the cache and make digests available in zot. The builder
+// commits nothing. With Deploy set, a push starts DeployOnPush on the pin queue
+// instead, which runs the same main build and then pins its digests in a pull
+// request of its own, in a worker that holds the pull request credentials.
 type PushHandler struct {
 	Repository string
 	Branch     string
 	Inputs     []string
 	Temporal   Starter
+	// Deploy starts DeployWorkflowName in place of the main build.
+	Deploy bool
+}
+
+// DeployWorkflowID is the ID of the deploy of a commit, so that a redelivered
+// push joins the running workflow.
+func DeployWorkflowID(repository, commit string) string {
+	return "deploy/" + repository + "/" + commit
 }
 
 // MainWorkflowID is the ID of the main build of a commit, so that a
@@ -60,6 +70,17 @@ func (h PushHandler) Handle(ctx context.Context, event string, body []byte) erro
 		return nil
 	}
 	if !h.touchesInputs(push) {
+		return nil
+	}
+	if h.Deploy {
+		_, err := h.Temporal.ExecuteWorkflow(ctx, client.StartWorkflowOptions{
+			ID:                       DeployWorkflowID(h.Repository, push.After),
+			TaskQueue:                DeployTaskQueue,
+			WorkflowIDConflictPolicy: enums.WORKFLOW_ID_CONFLICT_POLICY_USE_EXISTING,
+		}, DeployWorkflowName, DeployRequest{Repository: h.Repository, Branch: h.Branch, Commit: push.After})
+		if err != nil {
+			return fmt.Errorf("start the deploy of %s: %w", push.After, err)
+		}
 		return nil
 	}
 	_, err := h.Temporal.ExecuteWorkflow(ctx, client.StartWorkflowOptions{

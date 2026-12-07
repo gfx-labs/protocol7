@@ -159,7 +159,11 @@ func (a *PullActivities) MergePinPull(ctx context.Context, request MergePinReque
 		Merged  bool
 		Message string
 	}
-	if err := a.GitHub.Do(ctx, "PUT", pullPath+"/merge", map[string]any{"sha": request.Head, "merge_method": "squash"}, &merged); err != nil {
+	merger := a.GitHub
+	if a.MergeGitHub != nil {
+		merger = a.MergeGitHub
+	}
+	if err := merger.Do(ctx, "PUT", pullPath+"/merge", map[string]any{"sha": request.Head, "merge_method": "squash"}, &merged); err != nil {
 		return PinMergeStatus{}, githubapi.Settle(err)
 	}
 	return PinMergeStatus{Merged: merged.Merged, Reason: merged.Message}, nil

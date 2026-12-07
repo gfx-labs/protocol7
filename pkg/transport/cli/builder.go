@@ -50,6 +50,7 @@ type builderCommand struct {
 
 	Repository   string            `name:"repository" required:"" help:"owner/name of the repository this builder builds."`
 	Branch       string            `name:"branch" default:"main" help:"The branch whose pushes are built to warm the cache."`
+	DeployOnPush bool              `name:"deploy-on-push" help:"Start build.DeployOnPush on the pin queue for each push in place of the plain main build. A pinner (p7 pinner) must serve that queue."`
 	Inputs       []string          `name:"inputs" required:"" help:"Paths whose contents determine the images."`
 	Images       []build.ImageSpec `name:"image" required:"" help:"name:package:dockerfile[:target], one per image."`
 	WorkDir      string            `name:"work-dir" default:"/work" help:"Directory for checkouts."`
@@ -134,7 +135,7 @@ func (c *builderCommand) Run(ctx context.Context, logger *slog.Logger) error {
 		group.Go(func() error { return scaler.Run(ctx, func() bool { return running.Load() > 0 }) })
 	}
 	if c.HooksURL != "" {
-		handler := build.PushHandler{Repository: c.Repository, Branch: c.Branch, Inputs: c.Inputs, Temporal: temporalClient}
+		handler := build.PushHandler{Repository: c.Repository, Branch: c.Branch, Inputs: c.Inputs, Temporal: temporalClient, Deploy: c.DeployOnPush}
 		// The bus only warms the cache for pushes. A builder that cannot reach
 		// it still serves the build queue, so a failure is logged and tried
 		// again, and never ends the builder.

@@ -102,3 +102,52 @@ func TestPinOnlyGate(t *testing.T) {
 		})
 	}
 }
+
+func TestIsPinRewrite(t *testing.T) {
+	old := "sha256:" + strings.Repeat("a", 64)
+	digest := "sha256:" + strings.Repeat("b", 64)
+	manifest := func(host, sum string) string {
+		return "  image: " + host + "/oku-trade/oku-review@" + sum + " # p7-image: reviewer\n  other: value\n"
+	}
+	before := map[string]string{"kubernetes/app.yaml": manifest("ghcr.io", old), "cmd/main.go": "100644:blob:1", "kubernetes/other.yaml": "a: b\n"}
+	with := func(change func(map[string]string)) map[string]string {
+		after := maps.Clone(before)
+		change(after)
+		return after
+	}
+	for name, test := range map[string]struct {
+		after map[string]string
+		want  bool
+	}{
+		"a digest":       {with(func(m map[string]string) { m["kubernetes/app.yaml"] = manifest("ghcr.io", digest) }), true},
+		"a new registry": {with(func(m map[string]string) { m["kubernetes/app.yaml"] = manifest("10.10.20.21:30500", digest) }), true},
+		"nothing":        {maps.Clone(before), false},
+		"another line": {with(func(m map[string]string) {
+			m["kubernetes/app.yaml"] = strings.Replace(manifest("ghcr.io", digest), "value", "changed", 1)
+		}), false},
+		"a pin and code": {with(func(m map[string]string) {
+			m["kubernetes/app.yaml"] = manifest("ghcr.io", digest)
+			m["cmd/main.go"] = "100644:blob:2"
+		}), false},
+		"a pin and a manifest": {with(func(m map[string]string) {
+			m["kubernetes/app.yaml"] = manifest("ghcr.io", digest)
+			m["kubernetes/other.yaml"] = "a: c\n"
+		}), false},
+		"an added file":  {with(func(m map[string]string) { m["kubernetes/new.yaml"] = "a: b\n" }), false},
+		"a removed file": {with(func(m map[string]string) { delete(m, "kubernetes/other.yaml"); m["kubernetes/new.yaml"] = "a: b\n" }), false},
+		"an unmarked image": {with(func(m map[string]string) {
+			m["kubernetes/other.yaml"] = "image: ghcr.io/x/y@" + digest + "\n"
+			before := maps.Clone(m)
+			_ = before
+		}), false},
+		"a marker outside kubernetes": {with(func(m map[string]string) { m["docs/app.yaml"] = manifest("ghcr.io", digest) }), false},
+	} {
+		if got := build.IsPinRewrite(before, test.after); got != test.want {
+			t.Errorf("%s: %v, want %v", name, got, test.want)
+		}
+	}
+	outside := map[string]string{"docs/app.yaml": manifest("ghcr.io", old)}
+	if build.IsPinRewrite(outside, map[string]string{"docs/app.yaml": manifest("ghcr.io", digest)}) {
+		t.Error("a pin rewrite outside kubernetes/")
+	}
+}

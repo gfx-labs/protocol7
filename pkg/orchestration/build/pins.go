@@ -10,6 +10,10 @@ import (
 
 var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
+// pinLine matches a marked image line: the opt-in marker selects the image, not
+// its old registry hostname. Group 2 is the reference, group 4 the image name.
+var pinLine = regexp.MustCompile(`(?m)^([\t ]*(?:-[\t ]+)?(?:[a-z][a-z0-9-]*-)?image:[\t ]*)([^\s]+)([\t ]+#[\t ]*p7-image:[\t ]*([^\s]+)[\t ]*\r?)$`)
+
 // PinFiles returns only changed files. Keys are repository-relative paths.
 // Only marked image or <name>-image settings under kubernetes/ are rewritten.
 // The marker and package must agree with the build result, even when migrating
@@ -29,8 +33,7 @@ func PinFiles(files map[string]string, registry string, images []Image) (map[str
 		}
 		byName[image.Name] = image
 	}
-	// The opt-in marker selects the image, not its old registry hostname.
-	pin := regexp.MustCompile(`(?m)^([\t ]*(?:-[\t ]+)?(?:[a-z][a-z0-9-]*-)?image:[\t ]*)([^\s]+)([\t ]+#[\t ]*p7-image:[\t ]*([^\s]+)[\t ]*\r?)$`)
+	pin := pinLine
 	matched := make(map[string]bool, len(images))
 	changed := make(map[string]string)
 	for filename, contents := range files {
@@ -92,4 +95,43 @@ func PinOnly(before, after map[string]string, registry string, images []Image) e
 		}
 	}
 	return nil
+}
+
+// IsPinRewrite says whether after differs from before only in the references
+// of marked "# p7-image:" lines in YAML files under kubernetes/: the same files
+// and modes, every other byte equal, and at least one marked reference changed.
+// It is the shape of a pin pull request, whoever made it, and it does not look
+// at which images or digests, so a push that is such a rewrite is not built
+// into another one. Callers supply the complete tree, as PinOnly does: a file
+// that is only in one of the trees is a different change.
+func IsPinRewrite(before, after map[string]string) bool {
+	if len(before) != len(after) {
+		return false
+	}
+	changed := false
+	for filename, original := range before {
+		updated, ok := after[filename]
+		if !ok {
+			return false
+		}
+		if updated == original {
+			continue
+		}
+		if !strings.HasPrefix(filename, "kubernetes/") || path.Clean(filename) != filename {
+			return false
+		}
+		if normalizePins(original) != normalizePins(updated) {
+			return false
+		}
+		changed = true
+	}
+	return changed
+}
+
+// normalizePins replaces the reference of each marked line with a constant.
+func normalizePins(contents string) string {
+	return pinLine.ReplaceAllStringFunc(contents, func(line string) string {
+		parts := pinLine.FindStringSubmatch(line)
+		return parts[1] + "<pin>" + parts[3]
+	})
 }

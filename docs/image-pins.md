@@ -31,3 +31,47 @@ registry routing change is part of this SDK change.
 
 Existing important images continue to be built on ghcr through GitHub Actions.
 There is no ghcr-to-zot mirror and no fallback registry rewrite.
+
+## Deploy on push
+
+A pin pull request needs a PR maker, and a merge made any other way (an
+implement flow, an operator, a version bump) has none. `build.DeployOnPush`
+closes that gap for the repository's deploy branch:
+
+1. The builder's push subscriber (`PushHandler`, `--deploy-on-push`) starts the
+   workflow `deploy/<repository>/<commit>` on the `pin` queue for a push that
+   touches an input path, in place of the plain main build. A redelivered push
+   joins it.
+2. `ClassifyPush` compares the commit's tree with its only parent's.
+   `IsPinRewrite` is true when the files and modes are the same and only the
+   reference of marked `# p7-image:` lines under `kubernetes/` changed. Such a
+   push is built (it finds the `inputs-` tags and only adds `main-<commit>-<name>`)
+   and then ends, so a pin pull request's own merge never starts another one.
+3. Otherwise the main build of the commit runs (`TriggerMain`), then `PlanPin`
+   asks whether the pins would change. It ends with `pins-current` when they
+   would not, `superseded` when the branch has moved on (that push deploys),
+   and `disabled` when pin-only auto-merge is not enabled for the repository.
+4. `EnsurePinBranch`, `PinBranch` and `OpenPinPull` make the branch
+   `chat/pin-<commit12>`, commit only the `PinFiles` rewrite on it and open the
+   pull request, closing earlier unmerged pin pull requests. The `chat/` prefix
+   is what `MergePinPull` already requires of a PR maker's branch.
+5. `AutoMergePull` merges it under its existing rules: opt-in repository and CI
+   workflow, the whole live diff equal to `PinOnly`, the exact-head CI run
+   succeeded, then a squash merge of the expected head. A pull request that
+   fails a rule stays open for normal review (`open`).
+6. `CommentPinPull` records the clock on the pull request: commit time, build
+   finished, pull request opened, merged, each as the time since the workflow
+   started. The rollout after the merge is Flux's and is read from the cluster.
+
+The workflow and its activities run in `p7 pinner`, a worker on the `pin`
+queue that holds the tenant's pull request credentials as PDP placeholders
+(`--github-placeholder`, and `--github-merge-placeholder` for a tenant whose
+pull request binding refuses merging, since PDP admits a merge only through a
+binding of its own). The builder keeps reading only. `--registry` is the
+node-reachable address that manifests pin, `--ci-workflow` the workflow whose
+`pull_request` run must pass.
+
+Limits: the deploy branch must be the repository's default branch (the merge
+rule refuses another base). A push that does not touch an input path starts
+nothing, as before. Pin branches are not deleted (a scoped PDP binding cannot
+delete refs), so a repository should delete head branches on merge.
