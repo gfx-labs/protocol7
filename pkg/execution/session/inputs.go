@@ -14,7 +14,10 @@ import (
 
 // materialize places one input in the workspace and returns what it resolved
 // to. An input whose destination exists was placed by an earlier attempt.
-func materialize(ctx context.Context, workspace string, input domain.Input) (domain.ResolvedInput, error) {
+//
+// cacheRoot is where the machine keeps a bare copy of each repository it has
+// cloned (see gitcache.go). Empty clones from the network every time.
+func materialize(ctx context.Context, workspace, cacheRoot string, input domain.Input) (domain.ResolvedInput, error) {
 	resolved := domain.ResolvedInput{Destination: input.Destination, Repository: input.Repository, Ref: input.Ref}
 	if input.Kind != domain.InputGitClone {
 		return resolved, fmt.Errorf("input %q: kind %q is not implemented", input.Destination, input.Kind)
@@ -43,7 +46,7 @@ func materialize(ctx context.Context, workspace string, input domain.Input) (dom
 	if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
 		return resolved, fmt.Errorf("input %q: %w", input.Destination, err)
 	}
-	if _, err := git(ctx, "", "clone", "--quiet", input.Repository, partial); err != nil {
+	if err := cloneInput(ctx, cacheRoot, input.Repository, partial); err != nil {
 		return resolved, fmt.Errorf("input %q: %w", input.Destination, err)
 	}
 	if input.Ref != "" {
@@ -89,7 +92,20 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	command.Stderr = &stderr
 	output, err := command.Output()
 	if err != nil {
-		return "", fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+		return "", fmt.Errorf("git %s: %w: %s", subcommand(args), err, strings.TrimSpace(stderr.String()))
 	}
 	return strings.TrimSpace(string(output)), nil
+}
+
+// subcommand is the name of the git command in args, which may start with
+// "-c name=value" pairs.
+func subcommand(args []string) string {
+	for index := 0; index < len(args); index++ {
+		if args[index] == "-c" {
+			index++
+			continue
+		}
+		return args[index]
+	}
+	return ""
 }
