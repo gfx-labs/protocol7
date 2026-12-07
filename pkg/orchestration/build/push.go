@@ -13,6 +13,7 @@ import (
 // PushEvent is the part of a GitHub push delivery the builder reads.
 type PushEvent struct {
 	Ref        string `json:"ref"`
+	Before     string `json:"before"`
 	After      string `json:"after"`
 	Deleted    bool   `json:"deleted"`
 	Repository struct {
@@ -77,7 +78,7 @@ func (h PushHandler) Handle(ctx context.Context, event string, body []byte) erro
 			ID:                       DeployWorkflowID(h.Repository, push.After),
 			TaskQueue:                DeployTaskQueue,
 			WorkflowIDConflictPolicy: enums.WORKFLOW_ID_CONFLICT_POLICY_USE_EXISTING,
-		}, DeployWorkflowName, DeployRequest{Repository: h.Repository, Branch: h.Branch, Commit: push.After})
+		}, DeployWorkflowName, DeployRequest{Repository: h.Repository, Branch: h.Branch, Commit: push.After, Before: push.Before})
 		if err != nil {
 			return fmt.Errorf("start the deploy of %s: %w", push.After, err)
 		}

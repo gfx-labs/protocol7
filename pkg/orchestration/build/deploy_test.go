@@ -477,7 +477,8 @@ func (s *pushStarter) ExecuteWorkflow(_ context.Context, options client.StartWor
 
 func TestPushStartsTheDeploy(t *testing.T) {
 	commit := sha("pushed")
-	body := `{"ref":"refs/heads/main","after":"` + commit + `","repository":{"full_name":"oku-trade/oku-development"},"commits":[{"modified":["pkg/a.go"]}]}`
+	before := sha("before")
+	body := `{"ref":"refs/heads/main","before":"` + before + `","after":"` + commit + `","repository":{"full_name":"oku-trade/oku-development"},"commits":[{"modified":["pkg/a.go"]}]}`
 	starter := &pushStarter{}
 	handler := build.PushHandler{Repository: "oku-trade/oku-development", Branch: "main", Inputs: []string{"pkg"}, Temporal: starter, Deploy: true}
 	if err := handler.Handle(context.Background(), "push", []byte(body)); err != nil {
@@ -486,7 +487,7 @@ func TestPushStartsTheDeploy(t *testing.T) {
 	if starter.name != build.DeployWorkflowName || starter.options.TaskQueue != build.DeployTaskQueue || starter.options.ID != build.DeployWorkflowID("oku-trade/oku-development", commit) || starter.options.WorkflowIDConflictPolicy != enums.WORKFLOW_ID_CONFLICT_POLICY_USE_EXISTING {
 		t.Fatalf("started %v with %+v", starter.name, starter.options)
 	}
-	if request, ok := starter.args[0].(build.DeployRequest); !ok || request != (build.DeployRequest{Repository: "oku-trade/oku-development", Branch: "main", Commit: commit}) {
+	if request, ok := starter.args[0].(build.DeployRequest); !ok || request != (build.DeployRequest{Repository: "oku-trade/oku-development", Branch: "main", Commit: commit, Before: before}) {
 		t.Fatalf("request %+v", starter.args)
 	}
 	// Without Deploy the push is the plain main build, as before.
