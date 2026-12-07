@@ -248,6 +248,18 @@ func TestClassifyPush(t *testing.T) {
 	merge := fake.commit("merge", map[string]string{"kubernetes/app.yaml": manifest(newSum), "cmd/main.go": "package main\n"}, base, code)
 	root := fake.commit("root", map[string]string{"kubernetes/app.yaml": manifest(newSum)})
 	a := activities(github)
+	// A push of two commits, a code change and then a pin of the old digest: the
+	// head alone rewrites a pin of its parent, the push does not.
+	twoCommits := fake.commit("two", map[string]string{"kubernetes/app.yaml": manifest(newSum), "cmd/main.go": "package main // changed\n"}, code)
+	for name, test := range map[string]struct {
+		before string
+		want   bool
+	}{"the head against its parent": {"", true}, "the push against its before": {base, false}, "a new branch's zero before": {strings.Repeat("0", 40), true}} {
+		class, err := a.ClassifyPush(context.Background(), build.ClassifyRequest{Repository: repo, Commit: twoCommits, Before: test.before})
+		if err != nil || class.PinRewrite != test.want {
+			t.Errorf("%s: %+v, %v, want %v", name, class, err, test.want)
+		}
+	}
 	for name, want := range map[string]bool{pin: true, code: false, both: false, merge: false, root: false} {
 		class, err := a.ClassifyPush(context.Background(), build.ClassifyRequest{Repository: repo, Commit: name})
 		if err != nil {
@@ -287,7 +299,7 @@ func TestPinPlanAndPull(t *testing.T) {
 	}
 	// A newer head of the branch supersedes this push.
 	fake.branches["main"] = sha("newer")
-	if plan, err = a.PlanPin(ctx, request); err != nil || plan.Outcome != build.OutcomeSuperseded {
+	if plan, err = a.PlanPin(ctx, request); err != nil || plan.Outcome != build.OutcomeSuperseded || plan.Head != sha("newer") {
 		t.Fatalf("superseded plan %+v, %v", plan, err)
 	}
 	fake.branches["main"] = head
@@ -335,9 +347,19 @@ func TestPinPlanAndPull(t *testing.T) {
 	if err != nil || number != 3 {
 		t.Fatalf("pull request %d, %v", number, err)
 	}
-	if again, err := a.OpenPinPull(ctx, open); err != nil || again != number {
-		t.Fatalf("repeated pull request %d, %v", again, err)
+	// A pin pull request of a newer deploy is not closed by this one.
+	newer := &fakePull{Number: 4, State: "open", Head: fakeRef{Ref: build.PinBranchPrefix + "bbbbbbbbbbbb"}}
+	newer.Head.Repo.FullName = repo
+	fake.pulls = append(fake.pulls, newer)
+	if again, err := a.OpenPinPull(ctx, open); err != nil || again != number || newer.State != "open" {
+		t.Fatalf("repeated pull request %d, newer %q, %v", again, newer.State, err)
 	}
+	// The branch moved on: nothing is opened or closed.
+	fake.branches["main"] = sha("moved")
+	if moved, err := a.OpenPinPull(ctx, open); err != nil || moved != 0 {
+		t.Fatalf("pull request %d for a stale commit, %v", moved, err)
+	}
+	fake.branches["main"] = head
 	if older.State != "closed" || other.State != "open" || len(fake.comments[1]) != 1 {
 		t.Fatalf("superseded pull request %q, unrelated pull request %q, comments %v", older.State, other.State, fake.comments)
 	}
@@ -349,12 +371,20 @@ func TestDeployWorkflow(t *testing.T) {
 	request := build.DeployRequest{Repository: repo, Branch: "main", Commit: commit}
 	result := build.Result{Commit: commit, Images: images(newSum), Duration: 90 * time.Second}
 
+	var built []string
 	run := func(t *testing.T, class build.PushClass, plan build.PinPlan, status build.PinMergeStatus) (build.DeployResult, *testsuite.TestWorkflowEnvironment, []string) {
+		built = nil
 		var env *testsuite.TestWorkflowEnvironment
 		env = new(testsuite.WorkflowTestSuite).NewTestWorkflowEnvironment()
 		var order []string
 		track := func(name string) { order = append(order, name) }
-		env.RegisterWorkflowWithOptions(func(_ workflow.Context, _ build.Request) (build.Result, error) { track("build"); return result, nil }, workflow.RegisterOptions{Name: build.WorkflowName})
+		env.RegisterWorkflowWithOptions(func(_ workflow.Context, request build.Request) (build.Result, error) {
+			track("build")
+			built = append(built, request.Commit)
+			out := result
+			out.Commit = request.Commit
+			return out, nil
+		}, workflow.RegisterOptions{Name: build.WorkflowName})
 		env.RegisterWorkflowWithOptions(build.DeployOnPush, workflow.RegisterOptions{Name: build.DeployWorkflowName})
 		register := func(name string, function any) {
 			env.RegisterActivityWithOptions(function, activity.RegisterOptions{Name: name})
@@ -363,7 +393,14 @@ func TestDeployWorkflow(t *testing.T) {
 			track("classify")
 			return class, nil
 		})
-		register(build.ActivityPlanPin, func(context.Context, build.PlanRequest) (build.PinPlan, error) { track("plan"); return plan, nil })
+		register(build.ActivityPlanPin, func(_ context.Context, request build.PlanRequest) (build.PinPlan, error) {
+			track("plan")
+			// A superseded plan follows the branch once, to the head it names.
+			if plan.Outcome == build.OutcomeSuperseded && request.Commit == plan.Head {
+				return build.PinPlan{}, nil
+			}
+			return plan, nil
+		})
 		register(build.ActivityEnsurePinBranch, func(context.Context, build.PlanRequest) error { track("branch"); return nil })
 		register(build.ActivityPinBranch, func(context.Context, build.PinRequest) (string, error) { track("pin"); return sha("pin head"), nil })
 		register(build.ActivityOpenPinPull, func(context.Context, build.OpenPullRequest) (int, error) { track("open"); return 7, nil })
@@ -410,6 +447,13 @@ func TestDeployWorkflow(t *testing.T) {
 		last := order[len(order)-1]
 		if !strings.HasPrefix(last, "comment: Deploy on push of "+commit) || !strings.Contains(last, "merged after") {
 			t.Fatalf("timing comment %q", last)
+		}
+	})
+	t.Run("a branch that moved is followed to its head", func(t *testing.T) {
+		newer := sha("newer head")
+		deployed, _, order := run(t, build.PushClass{}, build.PinPlan{Outcome: build.OutcomeSuperseded, Head: newer}, build.PinMergeStatus{Merged: true})
+		if deployed.Outcome != build.OutcomeMerged || len(built) < 2 || built[0] != commit || built[1] != newer {
+			t.Fatalf("%+v built %v after %v", deployed, built, order)
 		}
 	})
 	t.Run("a rejected pin pull request stays open", func(t *testing.T) {

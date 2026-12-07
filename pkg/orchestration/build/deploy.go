@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -41,6 +42,9 @@ const (
 // branch.
 const PinBranchPrefix = "chat/pin-"
 
+// maxRetargets bounds how often a deploy follows a moving branch head.
+const maxRetargets = 3
+
 // PinBranchName is the branch that pins the images built at a commit.
 func PinBranchName(commit string) string { return PinBranchPrefix + commit[:12] }
 
@@ -52,6 +56,10 @@ type DeployRequest struct {
 	Branch string
 	// Commit is the head of the push, the full lowercase SHA.
 	Commit string
+	// Before is the branch's head before the push, which a push of several
+	// commits is classified against. Empty or all zeros (a new branch) uses the
+	// commit's only parent.
+	Before string
 }
 
 // Validate rejects a malformed request.
@@ -73,7 +81,8 @@ const (
 	OutcomeSkippedPinRewrite = "skipped-pin-rewrite"
 	// OutcomePinsCurrent: the manifests already pin the built digests.
 	OutcomePinsCurrent = "pins-current"
-	// OutcomeSuperseded: the branch moved past the commit, and its own push deploys.
+	// OutcomeSuperseded: the branch moved past the commit and kept moving, so the
+	// deploy gave up after following it (maxRetargets times).
 	OutcomeSuperseded = "superseded"
 	// OutcomeDisabled: pin-only auto-merge is not enabled for the repository.
 	OutcomeDisabled = "disabled"
@@ -96,6 +105,8 @@ type DeployResult struct {
 type ClassifyRequest struct {
 	Repository string
 	Commit     string
+	// Before is DeployRequest.Before.
+	Before string
 }
 
 // PushClass is the answer of ActivityClassifyPush.
@@ -118,6 +129,8 @@ type PinPlan struct {
 	// Outcome is empty when a pin pull request is needed, and an Outcome otherwise.
 	Outcome string
 	Reason  string
+	// Head is the branch's head when the outcome is OutcomeSuperseded.
+	Head string
 }
 
 // OpenPullRequest asks ActivityOpenPinPull to open the pin pull request.
@@ -149,25 +162,42 @@ func DeployOnPush(ctx workflow.Context, request DeployRequest) (DeployResult, er
 		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 3},
 	})
 	var class PushClass
-	if err := workflow.ExecuteActivity(quick, ActivityClassifyPush, ClassifyRequest{Repository: request.Repository, Commit: request.Commit}).Get(ctx, &class); err != nil {
+	if err := workflow.ExecuteActivity(quick, ActivityClassifyPush, ClassifyRequest{Repository: request.Repository, Commit: request.Commit, Before: request.Before}).Get(ctx, &class); err != nil {
 		return DeployResult{}, err
 	}
-	// The main build of the push, as the builder's own subscriber ran it before:
-	// it warms the cache and tags main-<commit>-<name>. For a pin rewrite it
-	// finds the inputs tags and only adds the tag.
-	result, err := Build(ctx, Request{Repository: request.Repository, Commit: request.Commit, Trigger: TriggerMain}, BuildOptions{Timeout: time.Hour})
-	if err != nil {
-		return DeployResult{}, err
-	}
-	deployed := DeployResult{Build: result}
-	if class.PinRewrite {
-		deployed.Outcome, deployed.Reason = OutcomeSkippedPinRewrite, "the push only rewrites image pins"
-		return deployed, nil
-	}
-	built := workflow.Now(ctx)
-	var plan PinPlan
-	if err := workflow.ExecuteActivity(quick, ActivityPlanPin, PlanRequest{DeployRequest: request, Result: result}).Get(ctx, &plan); err != nil {
-		return DeployResult{}, err
+	// The commit that is built and pinned. It is the push's head, and moves to
+	// the branch's head when the branch moved while the build ran: the pin goes
+	// on the head, whose inputs may differ from the pushed commit's, and a build
+	// of the head is the build of everything that landed since. A push that
+	// touched no input starts no deploy of its own, so nobody else would do it.
+	var (
+		result   Result
+		built    time.Time
+		plan     PinPlan
+		deployed DeployResult
+	)
+	for retarget := 0; ; retarget++ {
+		var err error
+		// The main build of the push, as the builder's own subscriber ran it
+		// before: it warms the cache and tags main-<commit>-<name>. For a pin
+		// rewrite it finds the inputs tags and only adds the tag.
+		result, err = Build(ctx, Request{Repository: request.Repository, Commit: request.Commit, Trigger: TriggerMain}, BuildOptions{Timeout: time.Hour})
+		if err != nil {
+			return DeployResult{}, err
+		}
+		deployed.Build = result
+		if retarget == 0 && class.PinRewrite {
+			deployed.Outcome, deployed.Reason = OutcomeSkippedPinRewrite, "the push only rewrites image pins"
+			return deployed, nil
+		}
+		built = workflow.Now(ctx)
+		if err := workflow.ExecuteActivity(quick, ActivityPlanPin, PlanRequest{DeployRequest: request, Result: result}).Get(ctx, &plan); err != nil {
+			return DeployResult{}, err
+		}
+		if plan.Outcome != OutcomeSuperseded || plan.Head == "" || retarget == maxRetargets {
+			break
+		}
+		request.Commit, request.Before = plan.Head, ""
 	}
 	if plan.Outcome != "" {
 		deployed.Outcome, deployed.Reason = plan.Outcome, plan.Reason
@@ -184,6 +214,10 @@ func DeployOnPush(ctx workflow.Context, request DeployRequest) (DeployResult, er
 	var number int
 	if err := workflow.ExecuteActivity(quick, ActivityOpenPinPull, OpenPullRequest{DeployRequest: request, Head: head, Result: result}).Get(ctx, &number); err != nil {
 		return DeployResult{}, err
+	}
+	if number == 0 {
+		deployed.Outcome, deployed.Reason = OutcomeSuperseded, "the branch moved on while the pin was made"
+		return deployed, nil
 	}
 	deployed.PullRequest = number
 	opened := workflow.Now(ctx)
@@ -243,10 +277,23 @@ func (a *PullActivities) ClassifyPush(ctx context.Context, request ClassifyReque
 		return PushClass{}, githubapi.Settle(err)
 	}
 	class := PushClass{CommittedAt: commit.Committer.Date}
-	if len(commit.Parents) != 1 {
+	// The push is compared with the branch as it was before it, so a push of
+	// several commits is a pin rewrite only as a whole. Without a usable
+	// "before" it is the head commit and its only parent.
+	base := ""
+	if commitPattern.MatchString(request.Before) && request.Before != strings.Repeat("0", 40) {
+		base = request.Before
+	} else if len(commit.Parents) == 1 {
+		base = commit.Parents[0].SHA
+	}
+	if base == "" {
 		return class, nil
 	}
-	before, after, err := a.changedTrees(ctx, prefix, commit.Parents[0].SHA, request.Commit)
+	before, after, err := a.changedTrees(ctx, prefix, base, request.Commit)
+	if githubapi.IsStatus(err, 404) || githubapi.IsStatus(err, 422) {
+		// A forced push can leave "before" unknown to GitHub: not a pin rewrite.
+		return class, nil
+	}
 	if err != nil {
 		return PushClass{}, err
 	}
@@ -337,7 +384,7 @@ func (a *PullActivities) PlanPin(ctx context.Context, request PlanRequest) (PinP
 		return PinPlan{}, err
 	}
 	if head != request.Commit {
-		return PinPlan{Outcome: OutcomeSuperseded, Reason: "the branch moved on to " + head + ", whose push deploys"}, nil
+		return PinPlan{Outcome: OutcomeSuperseded, Reason: "the branch moved on to " + head, Head: head}, nil
 	}
 	files, _, _, err := a.manifestFiles(ctx, "/repos/"+request.Repository+"/git/", request.Commit)
 	if err != nil {
@@ -373,6 +420,13 @@ func (a *PullActivities) OpenPinPull(ctx context.Context, request OpenPullReques
 	if err := request.Validate(); err != nil || !commitPattern.MatchString(request.Head) || !a.enabled(request.Repository) || len(request.Result.Images) == 0 {
 		return 0, temporal.NewNonRetryableApplicationError("build: pin pull request is not enabled or has no valid head", ErrorNotAllowed, nil)
 	}
+	// A deploy that lost the race to a newer head must not open (or close) pull
+	// requests: zero tells the workflow to follow the branch.
+	if head, err := a.BranchHead(ctx, BranchRequest{Repository: request.Repository, Branch: request.Branch}); err != nil {
+		return 0, err
+	} else if head != request.Commit {
+		return 0, nil
+	}
 	prefix := "/repos/" + request.Repository
 	branch := PinBranchName(request.Commit)
 	var open []struct {
@@ -389,39 +443,48 @@ func (a *PullActivities) OpenPinPull(ctx context.Context, request OpenPullReques
 		return 0, githubapi.Settle(err)
 	}
 	number := 0
+	var earlier []int
 	for _, pull := range open {
 		if !strings.HasPrefix(pull.Head.Ref, PinBranchPrefix) || !strings.EqualFold(pull.Head.Repo.FullName, request.Repository) {
 			continue
 		}
 		if pull.Head.Ref == branch {
 			number = pull.Number
+		} else {
+			earlier = append(earlier, pull.Number)
+		}
+	}
+	if number == 0 {
+		var lines []string
+		for _, image := range request.Result.Images {
+			lines = append(lines, fmt.Sprintf("- `%s`: `%s`", image.Name, image.Digest))
+		}
+		body := "Pins the images built from " + request.Commit + " (`" + request.Branch + "`). Only the `# p7-image:` lines under `kubernetes/` change, and the builder's own pin-only auto-merge merges it once the exact-head CI passes.\n\n" + strings.Join(lines, "\n")
+		var created struct{ Number int }
+		err := a.GitHub.Do(ctx, "POST", prefix+"/pulls", map[string]any{
+			"title": "pin: builder images for " + request.Commit[:12],
+			"head":  branch, "base": request.Branch, "body": body,
+		}, &created)
+		if err != nil {
+			return 0, githubapi.Settle(err)
+		}
+		number = created.Number
+	}
+	// Close the pin pull requests that came before this one and were not merged.
+	// A newer one (a higher number, opened by a newer deploy) is left alone.
+	for _, other := range earlier {
+		if other >= number {
 			continue
 		}
-		note := "Superseded by the pin of " + request.Commit + "."
-		if err := a.GitHub.Do(ctx, "POST", fmt.Sprintf("%s/issues/%d/comments", prefix, pull.Number), map[string]string{"body": note}, nil); err != nil {
+		note := "Superseded by the pin of " + request.Commit + " in #" + strconv.Itoa(number) + "."
+		if err := a.GitHub.Do(ctx, "POST", fmt.Sprintf("%s/issues/%d/comments", prefix, other), map[string]string{"body": note}, nil); err != nil {
 			return 0, githubapi.Settle(err)
 		}
-		if err := a.GitHub.Do(ctx, "PATCH", fmt.Sprintf("%s/pulls/%d", prefix, pull.Number), map[string]string{"state": "closed"}, nil); err != nil {
+		if err := a.GitHub.Do(ctx, "PATCH", fmt.Sprintf("%s/pulls/%d", prefix, other), map[string]string{"state": "closed"}, nil); err != nil {
 			return 0, githubapi.Settle(err)
 		}
 	}
-	if number != 0 {
-		return number, nil
-	}
-	var lines []string
-	for _, image := range request.Result.Images {
-		lines = append(lines, fmt.Sprintf("- `%s`: `%s`", image.Name, image.Digest))
-	}
-	body := "Pins the images built from " + request.Commit + " (`" + request.Branch + "`). Only the `# p7-image:` lines under `kubernetes/` change, and the builder's own pin-only auto-merge merges it once the exact-head CI passes.\n\n" + strings.Join(lines, "\n")
-	var created struct{ Number int }
-	err := a.GitHub.Do(ctx, "POST", prefix+"/pulls", map[string]any{
-		"title": "pin: builder images for " + request.Commit[:12],
-		"head":  branch, "base": request.Branch, "body": body,
-	}, &created)
-	if err != nil {
-		return 0, githubapi.Settle(err)
-	}
-	return created.Number, nil
+	return number, nil
 }
 
 // CommentPinPull comments on the pin pull request.

@@ -42,18 +42,27 @@ closes that gap for the repository's deploy branch:
    workflow `deploy/<repository>/<commit>` on the `pin` queue for a push that
    touches an input path, in place of the plain main build. A redelivered push
    joins it.
-2. `ClassifyPush` compares the commit's tree with its only parent's.
+2. `ClassifyPush` compares the head's tree with the branch as it was before
+   the push (`before` of the delivery, so a push of several commits is judged as
+   a whole; the commit's only parent when `before` is empty, zeros or unknown).
    `IsPinRewrite` is true when the files and modes are the same and only the
    reference of marked `# p7-image:` lines under `kubernetes/` changed. Such a
    push is built (it finds the `inputs-` tags and only adds `main-<commit>-<name>`)
    and then ends, so a pin pull request's own merge never starts another one.
 3. Otherwise the main build of the commit runs (`TriggerMain`), then `PlanPin`
    asks whether the pins would change. It ends with `pins-current` when they
-   would not, `superseded` when the branch has moved on (that push deploys),
-   and `disabled` when pin-only auto-merge is not enabled for the repository.
+   would not and `disabled` when pin-only auto-merge is not enabled for the
+   repository. When the branch has moved past the commit while it was building,
+   the deploy follows it: it builds and plans the branch's head instead (up to
+   three times, then `superseded`). A push that touched no input starts no
+   deploy of its own, so nothing else would pin what the first build made, and a
+   newer push that does deploy runs the same steps on the same head and finds the
+   same branch and pull request (every step is repeatable).
 4. `EnsurePinBranch`, `PinBranch` and `OpenPinPull` make the branch
    `chat/pin-<commit12>`, commit only the `PinFiles` rewrite on it and open the
-   pull request, closing earlier unmerged pin pull requests. The `chat/` prefix
+   pull request, closing earlier (lower numbered) unmerged pin pull requests. A
+   deploy whose commit is no longer the branch's head opens nothing and ends
+   `superseded`. The `chat/` prefix
    is what `MergePinPull` already requires of a PR maker's branch.
 5. `AutoMergePull` merges it under its existing rules: opt-in repository and CI
    workflow, the whole live diff equal to `PinOnly`, the exact-head CI run
