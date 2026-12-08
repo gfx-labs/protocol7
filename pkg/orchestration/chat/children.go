@@ -415,13 +415,13 @@ func modelTurn(ctx workflow.Context, state *State, prompt p7.TextPrompt) (p7.Tur
 	// drops it: the providers' own rate limits bound concurrency. Version 1
 	// stays so that histories recorded with leases replay.
 	if workflow.GetVersion(ctx, "chat-model-limit", workflow.DefaultVersion, 2) != 1 {
-		return p7.PromptText(ctx, state.session, prompt)
+		return promptRecovering(ctx, state, prompt)
 	}
 	if err := acquireModel(ctx, state); err != nil {
 		return p7.Turn{}, err
 	}
 	defer releaseModel(ctx, state)
-	return p7.PromptText(ctx, state.session, prompt)
+	return promptRecovering(ctx, state, prompt)
 }
 
 func closeChildren(ctx workflow.Context, state *State) {

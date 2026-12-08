@@ -222,6 +222,9 @@ type State struct {
 	modelActive     bool
 	awaiting        bool
 	childPaused     bool
+	// recovered is set when the session of the message being answered was lost
+	// and opened again (Report.Recovered).
+	recovered bool
 	// session is the open session that turns run on. ChatState.Session
 	// records it, and syncSession copies it there after each step that can
 	// move it to another worker.

@@ -36,13 +36,22 @@ type session struct {
 	// was built for, by message ID.
 	restricted map[string]bool
 	onTurn     func(context.Context, domain.TurnRequest) (domain.TurnResult, error)
-	release    chan struct{}
+	// onOpen, if set, is called with the number of this open and may fail it.
+	onOpen  func(count int) error
+	release chan struct{}
+	// noSessionLost makes the app's SessionLost say nothing.
+	noSessionLost bool
 }
 
 func (s *session) open(_ context.Context, request domain.SessionRequest) (domain.SessionHandle, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.opened = append(s.opened, request)
+	if s.onOpen != nil {
+		if err := s.onOpen(len(s.opened)); err != nil {
+			return domain.SessionHandle{}, err
+		}
+	}
 	return domain.SessionHandle{ID: request.ID, TaskQueue: "local-test"}, nil
 }
 
@@ -136,6 +145,16 @@ func newEnvironment(t *testing.T) (*testsuite.TestWorkflowEnvironment, *session)
 			}
 			fake.restricted[message.Id] = message.Restricted
 			return "turn context for " + message.Id
+		},
+		SessionLost: func(_ workflow.Context, current *chat.Chat, lost *chat.SessionLoss) string {
+			if fake.noSessionLost {
+				return ""
+			}
+			var recap []string
+			for _, exchange := range lost.History {
+				recap = append(recap, exchange.Message+" => "+exchange.Text)
+			}
+			return fmt.Sprintf("session lost on %s; briefed %v; recap: %s", chat.Branch(current.State.Request.Id), lost.Briefed, strings.Join(recap, " | "))
 		},
 		Activities: map[string]any{
 			"Lookup": func(_ context.Context, word string) (string, error) { return word + " means a test", nil },

@@ -303,6 +303,7 @@ func run(ctx workflow.Context, state State) (*Report, error) {
 				cancelTurn = cancel
 			}
 			state.Attention = false
+			state.recovered = false
 			outcome, err = runTurn(turnCtx, &state, message, prompt)
 			// A turn may move the session to another worker of its pool.
 			state.syncSession()
@@ -318,6 +319,7 @@ func run(ctx workflow.Context, state State) (*Report, error) {
 		switch {
 		case err == nil:
 			state.Briefed = true
+			keepExchange(&state, message, turn)
 			state.LastStop, state.Error = turn.StopReason, ""
 			if turn.StopReason == p7.StopFailed && workflow.GetVersion(ctx, "chat-failed-turn", workflow.DefaultVersion, 1) >= 1 {
 				state.Error = failedTurnError(turn)
@@ -340,7 +342,7 @@ func run(ctx workflow.Context, state State) (*Report, error) {
 		if modernChild && state.LastStop == p7.StopCancelled && !state.Closing && (len(state.Pending) == 0 || state.childPaused) {
 			state.Attention = true
 		}
-		summary := &Report{ChatId: state.Request.Id, Attention: state.Attention, Message: message.Id, StopReason: state.LastStop, Text: turn.Text, Error: state.Error, Idle: len(state.Pending) == 0, GaveUp: outcome.GaveUp, Resumes: state.Resumes}
+		summary := &Report{ChatId: state.Request.Id, Attention: state.Attention, Message: message.Id, StopReason: state.LastStop, Text: turn.Text, Error: state.Error, Idle: len(state.Pending) == 0, GaveUp: outcome.GaveUp, Resumes: state.Resumes, Recovered: state.recovered}
 		if state.LastStop == p7.StopCancelled && !state.Closing {
 			// Only a person's stop cancels a turn while the chat stays open.
 			summary.Stopped = true
