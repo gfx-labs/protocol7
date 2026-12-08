@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -141,12 +142,7 @@ func (c *builderCommand) Run(ctx context.Context, logger *slog.Logger) error {
 		// again, and never ends the builder.
 		group.Go(func() error {
 			return hooks.SubscribeRetrying(ctx, logger, hooks.SubscriberConfig{URL: c.HooksURL, Consumer: c.HooksConsumer, SPIFFESocket: c.SPIFFESocket, ServerID: c.HooksServerID},
-				func(ctx context.Context, delivery hooks.Delivery) error {
-					if delivery.Source != "github" {
-						return nil
-					}
-					return handler.Handle(ctx, delivery.Event, delivery.Body)
-				})
+				pushDelivery(handler))
 		})
 	}
 	logger.Info("builder started", "repository", c.Repository, "images", len(c.Images), "queue", build.TaskQueue)
@@ -154,6 +150,25 @@ func (c *builderCommand) Run(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 	return nil
+}
+
+// pushDelivery hands a bus delivery from GitHub to the push handler and
+// acknowledges every other one. The receiver sets Hook-Source to the route a
+// delivery came in on ("/github/gfx-agent", "/github/oku-trade"), so a GitHub
+// delivery is told by that prefix and by its bus subject, hooks.github.*.
+func pushDelivery(handler interface {
+	Handle(ctx context.Context, event string, body []byte) error
+}) func(context.Context, hooks.Delivery) error {
+	return func(ctx context.Context, delivery hooks.Delivery) error {
+		if !fromGitHub(delivery) {
+			return nil
+		}
+		return handler.Handle(ctx, delivery.Event, delivery.Body)
+	}
+}
+
+func fromGitHub(delivery hooks.Delivery) bool {
+	return delivery.Source == "github" || strings.HasPrefix(delivery.Source, "/github/") || strings.HasPrefix(delivery.Subject, "hooks.github.")
 }
 
 // countingSolver counts running solves, so buildkitd is not scaled down
