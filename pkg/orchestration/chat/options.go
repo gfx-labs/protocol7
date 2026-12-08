@@ -42,6 +42,15 @@ type Options struct {
 	// TurnContext is added to the context of every turn, after the picks and
 	// a person's guidance. An empty result adds nothing.
 	TurnContext func(ctx workflow.Context, chat *Chat, message *Message) string
+	// SessionLost is the hidden context of a turn that runs in a session that
+	// was lost and opened again (a replaced volume that no snapshot restored):
+	// the new conversation knows nothing of the workspace or of what was said.
+	// The base reopens the session from the chat's own request and keeps the
+	// last exchanges (SessionLoss.History) for the app to say what it wants
+	// from them. An empty result, and a nil SessionLost, add no hidden context.
+	// A chat that was briefed has its instructions put in front of a non-empty
+	// result. It may run no activity that fails the turn: it returns text only.
+	SessionLost func(ctx workflow.Context, chat *Chat, lost *SessionLoss) string
 	// EscalationHandoff names the activity that gives a new escalation to the
 	// app's handler, which then has handlerDeadline to decide before a person
 	// gets it. The activity takes an EscalationRequest and runs on TaskQueue.

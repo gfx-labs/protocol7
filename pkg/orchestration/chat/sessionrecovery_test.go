@@ -67,7 +67,7 @@ func TestALostSessionIsOpenedAgainWithARecap(t *testing.T) {
 	}
 	var recovered *domain.TurnRequest
 	for index, request := range fake.turns {
-		if request.Turn == "m2" && index > 0 && strings.Contains(request.Context, "session was lost") {
+		if request.Turn == "m2" && index > 0 && strings.Contains(request.Context, "session lost on") {
 			recovered = &fake.turns[index]
 		}
 	}
@@ -76,9 +76,9 @@ func TestALostSessionIsOpenedAgainWithARecap(t *testing.T) {
 	}
 	for _, want := range []string{
 		"app instructions for c1", // the new conversation is briefed again
-		"opened again",
-		chat.Branch("c1"),
-		"first question", "answer to first question", // the recap
+		"session lost on " + chat.Branch("c1"),
+		"briefed true",
+		"first question => answer to first question", // the recap, as the app builds it
 		"turn context for m2",
 	} {
 		if !strings.Contains(recovered.Context, want) {
@@ -89,7 +89,7 @@ func TestALostSessionIsOpenedAgainWithARecap(t *testing.T) {
 		t.Errorf("prompt %q", recovered.Prompt)
 	}
 	for _, request := range fake.turns {
-		if request.Turn == "m3" && strings.Contains(request.Context, "session was lost") {
+		if request.Turn == "m3" && strings.Contains(request.Context, "session lost on") {
 			t.Errorf("the note is repeated on a later turn")
 		}
 	}
@@ -98,8 +98,9 @@ func TestALostSessionIsOpenedAgainWithARecap(t *testing.T) {
 	}
 }
 
-// A chat that lost its session on its first message has no recap to give,
-// and says so.
+// A chat that lost its session on its first message has no recap to give: the
+// app gets an empty history, and the turn that was to brief the chat carries
+// the instructions once.
 func TestALostSessionOfAFreshChatSaysItHasNoRecap(t *testing.T) {
 	env, fake := newEnvironment(t)
 	var lost atomic.Bool
@@ -115,7 +116,7 @@ func TestALostSessionOfAFreshChatSaysItHasNoRecap(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := fake.turns[len(fake.turns)-1]
-	if !strings.Contains(last.Context, "kept no earlier exchange") || !strings.Contains(last.Context, "app instructions for c1") {
+	if !strings.Contains(last.Context, "briefed false; recap: ") || !strings.Contains(last.Context, "app instructions for c1") {
 		t.Errorf("context:\n%s", last.Context)
 	}
 	if strings.Count(last.Context, "app instructions for c1") != 1 {
@@ -192,5 +193,37 @@ func TestAHistoryFromBeforeSessionRecoveryReplays(t *testing.T) {
 	replayer.RegisterWorkflowWithOptions(chat.NewWorkflow(chat.Options{}), workflow.RegisterOptions{Name: chat.WorkflowName})
 	if err := replayer.ReplayWorkflowHistoryFromJSONFile(replayLogger{}, "testdata/chat-before-session-recovery.json"); err != nil {
 		t.Error(err)
+	}
+}
+
+// With no SessionLost, or when it says nothing, the session is still opened
+// again and the turn runs, with the context it had and nothing added.
+func TestALostSessionAddsNoContextWithoutTheAppsOption(t *testing.T) {
+	env, fake := newEnvironment(t)
+	fake.noSessionLost = true
+	var lost atomic.Bool
+	fake.onTurn = func(_ context.Context, request domain.TurnRequest) (domain.TurnResult, error) {
+		if request.Turn == "m2" && !lost.Swap(true) {
+			return domain.TurnResult{}, sessionGone()
+		}
+		return domain.TurnResult{Turn: request.Turn, StopReason: p7.StopEndTurn, Text: "ok"}, nil
+	}
+	env.RegisterDelayedCallback(func() { env.SignalWorkflow(chat.SignalMessage, &chat.Message{Id: "m2", Text: "second"}) }, time.Minute)
+	env.RegisterDelayedCallback(func() { env.SignalWorkflow(chat.SignalClose, nil) }, 2*time.Minute)
+	env.ExecuteWorkflow(chat.WorkflowName, newChat("first"))
+	if err := env.GetWorkflowError(); err != nil {
+		t.Fatal(err)
+	}
+	var m2 []domain.TurnRequest
+	for _, request := range fake.turns {
+		if request.Turn == "m2" {
+			m2 = append(m2, request)
+		}
+	}
+	if len(m2) != 2 || len(fake.opened) != 2 {
+		t.Fatalf("m2 ran %d times and the session opened %d times, want 2 and 2", len(m2), len(fake.opened))
+	}
+	if m2[0].Context != m2[1].Context || strings.Contains(m2[1].Context, "app instructions") {
+		t.Errorf("the recovered turn's context changed:\n%q\n%q", m2[0].Context, m2[1].Context)
 	}
 }

@@ -342,7 +342,6 @@ message ChatState {
 message Exchange {
   string message = 1;
   string text = 2;
-  string reply = 3;
 }
 
 // ChatRequest describes a chat as it was started.
