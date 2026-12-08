@@ -329,6 +329,20 @@ message ChatState {
   repeated ProjectReply project_replies = 27;
   // request_nudges counts the reminders to answer that a request chat got.
   int32 request_nudges = 28;
+  // history is the last exchanges of the chat (a message and the agent's final
+  // reply, each cut short), kept to brief a new conversation when the
+  // session's workspace and conversation are lost.
+  repeated Exchange history = 29;
+  // recoveries counts how often the session was lost and opened again.
+  int32 recoveries = 30;
+}
+
+// Exchange is one message of the chat and the agent's final reply to it, as
+// far as the chat keeps them.
+message Exchange {
+  string message = 1;
+  string text = 2;
+  string reply = 3;
 }
 
 // ChatRequest describes a chat as it was started.
@@ -483,6 +497,9 @@ message Report {
   EscalationRef escalation = 13;
   // started advances the parent's expected message before a guided turn.
   bool started = 14;
+  // recovered says that the turn ran in a session opened again because the
+  // old one (its workspace and conversation) was lost.
+  bool recovered = 15;
 }
 
 // EscalationRef is what a chat keeps of an escalation it raised.

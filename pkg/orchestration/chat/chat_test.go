@@ -36,13 +36,20 @@ type session struct {
 	// was built for, by message ID.
 	restricted map[string]bool
 	onTurn     func(context.Context, domain.TurnRequest) (domain.TurnResult, error)
-	release    chan struct{}
+	// onOpen, if set, is called with the number of this open and may fail it.
+	onOpen  func(count int) error
+	release chan struct{}
 }
 
 func (s *session) open(_ context.Context, request domain.SessionRequest) (domain.SessionHandle, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.opened = append(s.opened, request)
+	if s.onOpen != nil {
+		if err := s.onOpen(len(s.opened)); err != nil {
+			return domain.SessionHandle{}, err
+		}
+	}
 	return domain.SessionHandle{ID: request.ID, TaskQueue: "local-test"}, nil
 }
 

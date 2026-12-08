@@ -102,6 +102,10 @@ type PickBox = naviv1.Pick_Box
 // answers it.
 type Message = naviv1.Message
 
+// Exchange is a message of a chat and the agent's final reply, as far as the chat
+// keeps them to brief a new conversation (ChatState.History).
+type Exchange = naviv1.Exchange
+
 // Report is the payload of SignalReport, and a chat's last result.
 type Report = naviv1.Report
 

@@ -135,17 +135,18 @@ func OpenSession(ctx workflow.Context, spec SessionSpec) (*Session, error) {
 	return session, nil
 }
 
-func openSession(ctx workflow.Context, spec SessionSpec, taskQueue string) (*Session, error) {
+// sessionRequest is what opening a session sends, but for its ID.
+func sessionRequest(ctx workflow.Context, spec SessionSpec) (domain.SessionRequest, error) {
 	request := domain.SessionRequest{
 		Models: spec.Models, WorkingDirectory: spec.WorkingDirectory, IdleLimit: spec.IdleLimit,
 	}
 	box := reportsOf(ctx)
 	if box != nil && !box.handled {
-		return nil, errors.New("open session: the context has reports, and HandleTools was not called with it")
+		return request, errors.New("open session: the context has reports, and HandleTools was not called with it")
 	}
 	for _, tool := range spec.Tools {
 		if tool.Name == ReportTool {
-			return nil, fmt.Errorf("open session: the name %q is reserved for typed reports", ReportTool)
+			return request, fmt.Errorf("open session: the name %q is reserved for typed reports", ReportTool)
 		}
 	}
 	if spec.Permissions != nil {
@@ -160,10 +161,19 @@ func openSession(ctx workflow.Context, spec SessionSpec, taskQueue string) (*Ses
 	request.Owner = workflow.GetInfo(ctx).WorkflowExecution.ID
 	for _, input := range spec.Inputs {
 		if input.Source == nil {
-			return nil, fmt.Errorf("open session: input %q has no source", input.Destination)
+			return request, fmt.Errorf("open session: input %q has no source", input.Destination)
 		}
 		request.Inputs = append(request.Inputs, input.Source.input(input.Destination))
 	}
+	return request, nil
+}
+
+func openSession(ctx workflow.Context, spec SessionSpec, taskQueue string) (*Session, error) {
+	request, err := sessionRequest(ctx, spec)
+	if err != nil {
+		return nil, err
+	}
+	box := reportsOf(ctx)
 	// The ID is recorded in history, so every attempt opens the same session.
 	if err := newID(ctx, &request.ID); err != nil {
 		return nil, fmt.Errorf("open session: %w", err)
@@ -230,6 +240,55 @@ func openSession(ctx workflow.Context, spec SessionSpec, taskQueue string) (*Ses
 	}
 	recordOpened(ctx, handle.ID, spec.Models)
 	return &Session{ID: handle.ID, TaskQueue: handle.TaskQueue, Inputs: handle.Inputs, Reports: box != nil, Pod: pod.Name, Pool: spec.Pool}, nil
+}
+
+// ErrorSessionNotFound is the type of the application error that a turn
+// fails with when its session has no record on the machine that holds it: the
+// directory was lost (a volume that was replaced) and no snapshot restored it.
+// The failure is final for the turn's retries, since asking again finds
+// nothing. Session.Reopen opens the session again.
+const ErrorSessionNotFound = activity.ErrorSessionNotFound
+
+// IsSessionNotFound reports whether err is a turn's or a close's failure
+// because the session's record is gone from the machine.
+func IsSessionNotFound(err error) bool {
+	var application *temporal.ApplicationError
+	return errors.As(err, &application) && application.Type() == ErrorSessionNotFound
+}
+
+// Reopen opens the session again, with its own ID, on the queue that holds
+// it, from the spec it was first opened with. It is for a session whose
+// record and directory are gone from its machine and could not be restored
+// from a snapshot (see IsSessionNotFound): the inputs are placed again and a
+// new conversation starts in the harness, which knows nothing of the earlier
+// one. Anything the agent did in the lost workspace is gone, and so is its
+// journal. The session's pod, pool and limit are unchanged: this opens it,
+// it does not start a worker or take a place. Reopening a session that
+// exists returns it as it is.
+func (s *Session) Reopen(ctx workflow.Context, spec SessionSpec) error {
+	request, err := sessionRequest(ctx, spec)
+	if err != nil {
+		return err
+	}
+	request.ID = s.ID
+	timeout := spec.OpenTimeout
+	if timeout <= 0 {
+		timeout = 15 * time.Minute
+	}
+	retry := spec.OpenRetry
+	if retry == nil {
+		retry = sessionRetry
+	}
+	options := workflow.ActivityOptions{TaskQueue: s.TaskQueue, StartToCloseTimeout: timeout, RetryPolicy: retry}
+	if s.Pod != "" {
+		options.ScheduleToStartTimeout = podStartLimit
+	}
+	var handle domain.SessionHandle
+	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, options), domain.ActivityOpenSession, request).Get(ctx, &handle); err != nil {
+		return fmt.Errorf("open session %s again: %w", s.ID, err)
+	}
+	s.Inputs = handle.Inputs
+	return nil
 }
 
 // podOptions are those of the activities that create and delete session
