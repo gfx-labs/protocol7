@@ -15,7 +15,26 @@ import (
 // versionSessionRecovery gates the recovery of a lost session. A history from
 // before it failed the message's turn with the error "no such file" and went
 // on, and replays that way.
+//
+// The SDK keeps the answer of a change ID for the rest of the run. A run that
+// lost its session before this code existed asks first while it replays that
+// loss, finds no marker and gets the default version, and would get it for
+// every later loss too, which are live and record nothing. So a turn that the
+// run's answer does not recover asks again with a change ID of its own
+// (recoveryVersion): a turn of an old history finds no marker of its own and
+// fails as it did, and a live one records one and recovers.
 const versionSessionRecovery = "chat-session-recovery"
+
+// recoveryVersion is the version of the recovery for the turn.
+func recoveryVersion(ctx workflow.Context, turnID string) workflow.Version {
+	if workflow.GetVersion(ctx, versionSessionRecovery, workflow.DefaultVersion, 1) >= 1 {
+		return 1
+	}
+	if turnID == "" {
+		return workflow.DefaultVersion
+	}
+	return workflow.GetVersion(ctx, versionSessionRecovery+"/"+turnID, workflow.DefaultVersion, 1)
+}
 
 const (
 	// historyKept is how many exchanges the chat keeps to brief a new
@@ -77,7 +96,7 @@ func promptRecovering(ctx workflow.Context, state *State, request p7.TextPrompt)
 	if err == nil || !p7.IsSessionNotFound(err) || ctx.Err() != nil {
 		return turn, err
 	}
-	if workflow.GetVersion(ctx, versionSessionRecovery, workflow.DefaultVersion, 1) < 1 {
+	if recoveryVersion(ctx, request.TurnID) < 1 {
 		return turn, err
 	}
 	logger := workflow.GetLogger(ctx)
