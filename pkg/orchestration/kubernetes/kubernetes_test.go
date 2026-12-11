@@ -66,7 +66,7 @@ func TestStartAndDeleteASessionPod(t *testing.T) {
 	if err := os.WriteFile(token, []byte("tok\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	pod := `{"metadata":{"labels":{"app":"p7-session"},"resourceVersion":"9"},"spec":{"serviceAccountName":"p7-session",
+	pod := `{"metadata":{"labels":{"app":"p7-session"},"resourceVersion":"9"},"spec":{"serviceAccountName":"p7-session","subdomain":"p7-session",
 		"containers":[{"name":"forward"},{"name":"session","image":"img","env":[{"name":"P7_SESSION","value":"stale"},{"name":"KEEP","value":"1"}]}]}}`
 	if err := os.WriteFile(template, []byte(pod), 0o600); err != nil {
 		t.Fatal(err)
@@ -91,6 +91,11 @@ func TestStartAndDeleteASessionPod(t *testing.T) {
 		labels[kubernetes.LabelSession] != "s1" || metadata["annotations"].(map[string]any)[kubernetes.AnnotationOwner] != "chat-x" ||
 		metadata["annotations"].(map[string]any)[kubernetes.AnnotationOpenTimeout] != "10m0s" {
 		t.Errorf("metadata %v", metadata)
+	}
+	// Without a hostname Kubernetes publishes no DNS name for the pod, and its
+	// file server cannot be found as p7-session-s1.p7-session.
+	if spec := posted["spec"].(map[string]any); spec["hostname"] != "p7-session-s1" || spec["subdomain"] != "p7-session" {
+		t.Errorf("hostname %v, subdomain %v", spec["hostname"], spec["subdomain"])
 	}
 	session := posted["spec"].(map[string]any)["containers"].([]any)[1].(map[string]any)
 	env := map[string]string{}

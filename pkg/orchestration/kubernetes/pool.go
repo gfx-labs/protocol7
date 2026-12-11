@@ -110,8 +110,7 @@ func (p *Pods) renderWorker(request domain.PoolWorkerRequest, placement domain.P
 	if err != nil {
 		return nil, err
 	}
-	metadata := object(pod, "metadata")
-	metadata["name"] = placement.Pod
+	metadata := namePod(pod, placement.Pod)
 	labels := object(metadata, "labels")
 	labels[LabelManaged] = "true"
 	labels[LabelPool] = request.Pool.Name

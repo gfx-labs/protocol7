@@ -158,7 +158,7 @@ func startPoolRig(t *testing.T) *poolRig {
 	if err := os.WriteFile(token, []byte("tok"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	podTemplate := `{"metadata":{"labels":{"app":"p7-session","p7.gfx-labs.io/session":"stale"}},"spec":{"containers":[{"name":"forward"},
+	podTemplate := `{"metadata":{"labels":{"app":"p7-session","p7.gfx-labs.io/session":"stale"}},"spec":{"subdomain":"p7-session","containers":[{"name":"forward"},
 		{"name":"session","image":"img","resources":{"requests":{"cpu":"250m"}},"env":[{"name":"P7_SESSION","value":"stale"},{"name":"KEEP","value":"1"}]}]}}`
 	if err := os.WriteFile(template, []byte(podTemplate), 0o600); err != nil {
 		t.Fatal(err)
@@ -299,6 +299,9 @@ func TestAPoolScalesUpPlacesAndQueues(t *testing.T) {
 	}
 	if _, has := labels[kubernetes.LabelSession]; has {
 		t.Errorf("a pool pod has the session label, which would give it a session's identity: %v", labels)
+	}
+	if hostname := pod["spec"].(map[string]any)["hostname"]; hostname != domain.PoolPodName(poolA, 1) {
+		t.Errorf("hostname %v, want the pod's name", hostname)
 	}
 	container := pod["spec"].(map[string]any)["containers"].([]any)[1].(map[string]any)
 	env := map[string]string{}
