@@ -283,8 +283,7 @@ func (p *Pods) render(request domain.PodRequest, handle domain.PodHandle) (map[s
 	if err != nil {
 		return nil, err
 	}
-	metadata := object(pod, "metadata")
-	metadata["name"] = handle.Name
+	metadata := namePod(pod, handle.Name)
 	labels := object(metadata, "labels")
 	labels[LabelSession] = request.Session
 	labels[LabelManaged] = "true"
@@ -296,6 +295,22 @@ func (p *Pods) render(request domain.PodRequest, handle domain.PodHandle) (map[s
 	}
 	setEnv(container, map[string]string{EnvSession: request.Session, EnvTaskQueue: handle.TaskQueue})
 	return pod, nil
+}
+
+// namePod names a pod and returns its metadata. A template with a subdomain also
+// gets the name as its hostname: Kubernetes publishes the DNS name
+// <hostname>.<subdomain> of a pod only when spec.hostname is set, and the pod
+// name alone gives none. The file server in a session's pod is found by that
+// name (http://p7-session-<session>.p7-session:8788). A name that is no DNS
+// label is left without a hostname, which the API server would refuse.
+func namePod(pod map[string]any, podName string) map[string]any {
+	metadata := object(pod, "metadata")
+	metadata["name"] = podName
+	spec := object(pod, "spec")
+	if subdomain, _ := spec["subdomain"].(string); subdomain != "" && len(podName) <= 63 {
+		spec["hostname"] = podName
+	}
+	return metadata
 }
 
 // template reads the pod template and returns it with the container that
