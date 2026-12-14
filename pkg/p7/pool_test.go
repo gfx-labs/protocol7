@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -26,6 +25,7 @@ import (
 	orchestration "github.com/gfx-labs/protocol7/pkg/orchestration/activity"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/coreworker"
 	"github.com/gfx-labs/protocol7/pkg/p7"
+	"github.com/gfx-labs/protocol7/pkg/support/temporaltest"
 )
 
 const testPool = "0123456789abcdef"
@@ -176,10 +176,7 @@ func poolMemoryWorkflow(ctx workflow.Context, content string) (string, error) {
 // snapshot, and not the other session's. Closing gives back the place and
 // deletes the snapshot.
 func TestSessionsOfAPoolAreRecoveredOnAnotherWorker(t *testing.T) {
-	temporalCLI, err := exec.LookPath("temporal")
-	if err != nil {
-		t.Skip("the temporal CLI is not on PATH")
-	}
+	server := temporaltest.Start(t)
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -187,13 +184,6 @@ func TestSessionsOfAPoolAreRecoveredOnAnotherWorker(t *testing.T) {
 	defer p7.SetPodLostAfter(3 * time.Second)()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
-	server, err := testsuite.StartDevServer(ctx, testsuite.DevServerOptions{
-		ExistingPath: temporalCLI, LogLevel: "error", Stdout: os.Stderr, Stderr: os.Stderr,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = server.Stop() })
 	t.Setenv("AWS_ACCESS_KEY_ID", "test-key")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "test-secret")
 	s3 := snapshottest.Start(t)

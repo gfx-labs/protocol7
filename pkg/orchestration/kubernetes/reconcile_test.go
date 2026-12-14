@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -17,7 +16,6 @@ import (
 	"time"
 
 	"go.temporal.io/sdk/client"
-	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
@@ -27,6 +25,7 @@ import (
 	"github.com/gfx-labs/protocol7/pkg/execution/snapshot/snapshottest"
 	orchestration "github.com/gfx-labs/protocol7/pkg/orchestration/activity"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/kubernetes"
+	"github.com/gfx-labs/protocol7/pkg/support/temporaltest"
 )
 
 // fakeAPI keeps pods in memory and answers the two calls reconciliation
@@ -152,18 +151,8 @@ func (l *logLines) String() string {
 // Temporal development server, with the worker's real session activities
 // answering for the pods' sessions.
 func TestReconcileDeletesSessionPodsThatNothingOwns(t *testing.T) {
-	temporalCLI, err := exec.LookPath("temporal")
-	if err != nil {
-		t.Skip("the temporal CLI is not on PATH")
-	}
 	ctx := t.Context()
-	server, err := testsuite.StartDevServer(ctx, testsuite.DevServerOptions{
-		ExistingPath: temporalCLI, LogLevel: "error", Stdout: os.Stderr, Stderr: os.Stderr,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = server.Stop() })
+	server := temporaltest.Start(t)
 	temporalClient := server.Client()
 
 	// The kubernetes worker, with the probe workflow.
@@ -349,17 +338,7 @@ func TestReconcileDeletesSessionPodsThatNothingOwns(t *testing.T) {
 // The reconciler's loop reconciles when it starts and again on each tick,
 // and stops.
 func TestReconcilerRunsAtStartAndOnEachInterval(t *testing.T) {
-	temporalCLI, err := exec.LookPath("temporal")
-	if err != nil {
-		t.Skip("the temporal CLI is not on PATH")
-	}
-	server, err := testsuite.StartDevServer(t.Context(), testsuite.DevServerOptions{
-		ExistingPath: temporalCLI, LogLevel: "error", Stdout: os.Stderr, Stderr: os.Stderr,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = server.Stop() })
+	server := temporaltest.Start(t)
 	dir := t.TempDir()
 	token, template := filepath.Join(dir, "token"), filepath.Join(dir, "pod.json")
 	for file, content := range map[string]string{token: "tok", template: "{}"} {

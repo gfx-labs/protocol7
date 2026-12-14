@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,7 +14,6 @@ import (
 	acp "github.com/gfx-labs/go-acp"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/sdk/client"
-	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/gfx-labs/protocol7/pkg/execution/acpshim"
@@ -25,6 +23,7 @@ import (
 	"github.com/gfx-labs/protocol7/pkg/orchestration/activity"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/coreworker"
 	"github.com/gfx-labs/protocol7/pkg/p7"
+	"github.com/gfx-labs/protocol7/pkg/support/temporaltest"
 )
 
 // memoryAgentEnv, when set, makes this test binary an ACP agent with a
@@ -159,21 +158,11 @@ type snapshotStack struct {
 
 func startSnapshotStack(t *testing.T) *snapshotStack {
 	t.Helper()
-	temporalCLI, err := exec.LookPath("temporal")
-	if err != nil {
-		t.Skip("the temporal CLI is not on PATH")
-	}
+	server := temporaltest.Start(t)
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, err := testsuite.StartDevServer(t.Context(), testsuite.DevServerOptions{
-		ExistingPath: temporalCLI, LogLevel: "error", Stdout: os.Stderr, Stderr: os.Stderr,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = server.Stop() })
 
 	// The credentials come from the standard environment.
 	t.Setenv("AWS_ACCESS_KEY_ID", "test-key")

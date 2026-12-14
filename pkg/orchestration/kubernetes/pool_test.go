@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -21,12 +20,12 @@ import (
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
-	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/gfx-labs/protocol7/pkg/domain"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/kubernetes"
+	"github.com/gfx-labs/protocol7/pkg/support/temporaltest"
 )
 
 // poolAPI is the part of the pod API that pools use: create, read, list by
@@ -138,18 +137,7 @@ type poolRig struct {
 
 func startPoolRig(t *testing.T) *poolRig {
 	t.Helper()
-	temporalCLI, err := exec.LookPath("temporal")
-	if err != nil {
-		t.Skip("the temporal CLI is not on PATH")
-	}
-	ctx := t.Context()
-	server, err := testsuite.StartDevServer(ctx, testsuite.DevServerOptions{
-		ExistingPath: temporalCLI, LogLevel: "error", Stdout: os.Stderr, Stderr: os.Stderr,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = server.Stop() })
+	server := temporaltest.Start(t)
 	rig := &poolRig{t: t, api: &poolAPI{pods: map[string]map[string]any{}}, temporal: server.Client()}
 	apiServer := httptest.NewServer(rig.api)
 	t.Cleanup(apiServer.Close)

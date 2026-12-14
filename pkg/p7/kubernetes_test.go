@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"os"
-	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -12,7 +11,6 @@ import (
 
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
-	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
@@ -21,6 +19,7 @@ import (
 	orchestration "github.com/gfx-labs/protocol7/pkg/orchestration/activity"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/coreworker"
 	"github.com/gfx-labs/protocol7/pkg/p7"
+	"github.com/gfx-labs/protocol7/pkg/support/temporaltest"
 )
 
 // fakePods stands in for the kubernetes backend: starting a pod starts a
@@ -145,22 +144,12 @@ func kubernetesWorkflow(ctx workflow.Context, prompt string) (string, error) {
 // worker in its own pod, on the session's own queue, and closing deletes
 // the pod. The pod's owner is the workflow that opened it.
 func TestAKubernetesSessionRunsInItsOwnPod(t *testing.T) {
-	temporalCLI, err := exec.LookPath("temporal")
-	if err != nil {
-		t.Skip("the temporal CLI is not on PATH")
-	}
+	server := temporaltest.Start(t)
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	server, err := testsuite.StartDevServer(ctx, testsuite.DevServerOptions{
-		ExistingPath: temporalCLI, LogLevel: "error", Stdout: os.Stderr, Stderr: os.Stderr,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = server.Stop() })
 	temporalClient := server.Client()
 	root, err := os.MkdirTemp("", "p7")
 	if err != nil {
@@ -211,23 +200,13 @@ func TestAKubernetesSessionRunsInItsOwnPod(t *testing.T) {
 // A session whose pod is deleted goes on in a new pod: the turn that finds
 // nobody on the session's queue makes the pod again, and runs in it.
 func TestALostPodIsMadeAgain(t *testing.T) {
-	temporalCLI, err := exec.LookPath("temporal")
-	if err != nil {
-		t.Skip("the temporal CLI is not on PATH")
-	}
+	server := temporaltest.Start(t)
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer p7.SetPodLostAfter(3 * time.Second)()
 	ctx := t.Context()
-	server, err := testsuite.StartDevServer(ctx, testsuite.DevServerOptions{
-		ExistingPath: temporalCLI, LogLevel: "error", Stdout: os.Stderr, Stderr: os.Stderr,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = server.Stop() })
 	temporalClient := server.Client()
 	root, err := os.MkdirTemp("", "p7")
 	if err != nil {

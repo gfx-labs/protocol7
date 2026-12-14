@@ -3,22 +3,21 @@ package p7_test
 import (
 	"log/slog"
 	"os"
-	"os/exec"
 	"testing"
 
 	"go.temporal.io/sdk/client"
-	"go.temporal.io/sdk/testsuite"
 
 	"github.com/gfx-labs/protocol7/pkg/execution/session"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/activity"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/coreworker"
 	"github.com/gfx-labs/protocol7/pkg/p7"
+	"github.com/gfx-labs/protocol7/pkg/support/temporaltest"
 )
 
 // startStack runs a Temporal development server, a core worker on host
 // "test" whose harness is this test binary as the scripted agent named by
 // agentVar, and a consumer worker on the queue "consumer" with the workflows
-// register adds. It skips the test when the temporal CLI is not on PATH.
+// register adds. It skips the test when the temporal CLI is missing or cannot run.
 func startStack(t *testing.T, agentVar string, register func(*p7.Worker)) client.Client {
 	t.Helper()
 	return startStackWith(t, agentVar, p7.WorkerConfig{}, register)
@@ -28,22 +27,11 @@ func startStack(t *testing.T, agentVar string, register func(*p7.Worker)) client
 // task queue and Temporal address are set here.
 func startStackWith(t *testing.T, agentVar string, config p7.WorkerConfig, register func(*p7.Worker)) client.Client {
 	t.Helper()
-	temporalCLI, err := exec.LookPath("temporal")
-	if err != nil {
-		t.Skip("the temporal CLI is not on PATH")
-	}
+	server := temporaltest.Start(t)
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := t.Context()
-	server, err := testsuite.StartDevServer(ctx, testsuite.DevServerOptions{
-		ExistingPath: temporalCLI, LogLevel: "error", Stdout: os.Stderr, Stderr: os.Stderr,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = server.Stop() })
 	temporalClient := server.Client()
 
 	// The shim's socket path is under the root and may be at most 107 bytes.
