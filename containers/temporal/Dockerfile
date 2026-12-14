@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM golang:1.27.3-trixie AS build
+FROM golang:1.27.5-trixie AS build
 WORKDIR /src
 COPY temporal/go.mod temporal/go.sum ./
 COPY temporal/cmd cmd

@@ -10,7 +10,7 @@
 #
 #   scripts/build-image
 
-FROM golang:1.27.3-trixie AS build
+FROM golang:1.27.5-trixie AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY cmd cmd
