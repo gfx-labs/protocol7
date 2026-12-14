@@ -13,6 +13,16 @@ whose `# p7-image: <name>` marker and package match a returned image. It accepts
 wrong packages and tag-only references fail rather than silently skipping pins.
 Unmarked images, including infrastructure images on ghcr, are unchanged.
 
+## Dockerfile base images
+
+Pin each `FROM` as `image:tag@sha256:<digest>`. The tag records the upstream
+version and the digest selects the exact bytes. Use the top-level image index
+digest from `docker buildx imagetools inspect image:tag`, not a digest listed
+under `Manifests`. This lets the builder select the manifest for its platform.
+When refreshing a base, verify that the index includes `linux/amd64`, which
+the publishing workflows build. Update the shared Go base in both Dockerfiles
+together. These pins are build inputs and are not rewritten by `PinFiles`.
+
 ## Current cluster endpoint
 
 The configured pull address is `10.10.20.21:30500`. This is oku-wk-01's node IP,
