@@ -24,7 +24,7 @@ The trusted-host path that the selfdev chat needs (plan section 12, "the chat co
 | `pkg/p7/p7fx` | Optional fx options for a consumer's process: `TemporalClient`, `Worker`, `Client`, and `Run`, which runs an application until its context ends |
 | `pkg/transport/cli`, `cmd/p7`, `cmd/p7-worker` | `p7 worker`, and `p7 dev`, which runs a Temporal development server, an embedded NATS server and the core worker in one process. Each command is an fx application, and `wire.go` holds its modules |
 | `containers/p7`, `scripts/build-image`, `.github/workflows/image.yml` | The image `ghcr.io/gfx-labs/protocol7:<commit>`: the three commands and git. It holds no harness and no toolchain for an agent. The workflow builds it on the self-hosted runners and pushes it with its own token. No pod runs this image: protocol7-selfdev builds the commands from this source at a pinned commit, in its own image |
-| `.github/pending/notify-selfdev.yml`, to be moved to `.github/workflows/` by a person | On each commit to master that changes the Go source, tells protocol7-selfdev the commit, so that it builds, pins and deploys without a person in between. It needs the Actions secret `ELEE_AGENT_PRIVATE_KEY`, and the `elee-agent` app installed on protocol7-selfdev with write access to its contents. Neither was set up or run |
+| `.github/workflows/notify-selfdev.yml` | On each commit to master that changes the Go source, tells protocol7-selfdev the commit, so that it builds, pins and deploys without a person in between. It needs the Actions secret `ELEE_AGENT_PRIVATE_KEY`, and the `elee-agent` app installed on protocol7-selfdev with write access to its contents |
 
 The chat workflow, the web UI and the deployment on talos-metal are in `gfx-labs/protocol7-selfdev`. That deployment is written and not applied. In it the core worker holds no model credential and has no route to the internet: PDP holds a Claude subscription login and an OpenRouter key, and a forwarder in the worker's pod presents the pod's SPIFFE identity to PDP. `protocol7-selfdev/kubernetes/README.md` describes it and lists what was run.
 
@@ -72,7 +72,7 @@ Run on 2026-11-16: `go vet ./...` and `go test -race ./pkg/transport/egress`. Th
 
 The commands of both repositories are composed with `go.uber.org/fx` (decided 2026-11-13, user). A long-lived component has a constructor that connects to nothing, and separate start and stop methods: `stream.New` then `Connect`, `stream.NewEmbedded` then `Start`, `coreworker.New` then `Start` and `Stop`, `p7.NewClient` then `Connect`, `p7.NewWorker` then `Start` and `Stop`. A command supplies its flags as configuration values and names its modules. fx starts the components in dependency order and stops them in reverse.
 
-fx resolves the components when the process starts, so a missing one is not a compile error. `wire_test.go` in each repository's `pkg/cli` checks every command's graph with `fx.ValidateApp`.
+fx resolves the components when the process starts, so a missing one is not a compile error. `wire_test.go` in each repository's CLI package (`pkg/transport/cli` here, `protocol7-selfdev/pkg/cli` there) checks every command's graph with `fx.ValidateApp`.
 
 ## How a turn survives
 

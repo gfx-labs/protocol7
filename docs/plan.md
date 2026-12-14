@@ -22,15 +22,16 @@ Decided 2026-11-13 (user). Packages live in `pkg/` and commands in `cmd/`, group
 
 | Path | Holds |
 |---|---|
-| `pkg/p7` | The public library: worker, sessions, client. Everything a consumer imports |
-| `pkg/domain` | The plain types that cross a process boundary, which `pkg/p7` re-exports |
-| `pkg/execution/...` | Backends and what runs in them: the shim client, session activities, the journal decoder |
-| `pkg/orchestration/...` | Core workflows and activities |
-| `pkg/orchestration/learning` | The learnings log: the entry types and their validation, the workflow that holds an entry, the store and the activities that write the log. It provides the log and its storage and holds no curation and no prompt text |
-| `pkg/storage/...` | The ticket store and artifact storage |
-| `pkg/transport/...` | The API server, the CLI commands, the live output stream and `egress`, a process's own HTTP through PDP |
-| `pkg/support/...` | Small shared helpers |
+| `pkg/p7` | The public library: worker, sessions, client, tools, permissions, typed reports, limits and the Temporal client constructor. Everything a consumer imports. `pkg/p7/p7fx` holds the optional fx options |
+| `pkg/domain/...` | The plain types that cross a process boundary: `pkg/domain` (activity inputs and results, session events, stream frames), `navi` (the contract between navi, the platform's web UI, and an app's workflows) and `scope` (what a chat may do on GitHub) |
+| `pkg/execution/...` | What runs beside a session on the host: `acpshim` (the shim and its client), `journal` (the decoder), `session` (sessions on this machine and the git clone cache), `snapshot` (session directories in S3-compatible storage), `artifact` (files kept outside git), `design` (a chat's design board) and `kubeop` (a short-lived Kubernetes credential in a workspace) |
+| `pkg/orchestration/...` | Workflows and activities: `activity` and `coreworker` (the core worker and its session activities), `chat` (the base chat), `panel`, `kubernetes` (the pod and pool backend), `build` (the contract with a tenant's image builder), `upgrade` and `rollout` (how long-lived workflows leave a replaced worker build) and `learning` |
+| `pkg/orchestration/learning` | The learnings log: the entry types and their validation, the workflow that holds an entry, the store and the activities that write the log. It also holds the curator's mechanics: the schedule, the pass workflow and its activities (`curate.go`, `curateactivities.go`, `schedule.go`) and the lanes that say who merges a change (`lanes.go`). It holds no prompt text, and an app supplies the curator's words and tools |
+| `pkg/transport/...` | `cli` (the commands of `p7` and `p7-worker`), `stream` (the live output on NATS JetStream), `egress` (a process's own HTTP through PDP), `githubapi`, `githubapp`, `linear` and `hooks` (clients of external services and the webhook bus), `naviapi` (the generated navi API) and `navichat` (drives navi chats over A2A) |
+| `pkg/support/...` | Small shared helpers: `config`, `embedding`, `ids` and `prompt` |
 | `cmd/p7`, `cmd/p7-worker`, `cmd/p7acpshim` | Thin entry points. Each calls into `pkg/` |
+
+Nothing yet holds the ticket store, the API server, the runner or the webhook receiver that sections 2 and 3 specify (`ticketd`, `runner` and `webhookd`). `docs/status.md` says what is built. The module `temporal/` is a separate Go module with the SPIFFE-authenticated Temporal server, and `web/naviapi` is the TypeScript package generated from `proto/`.
 
 ### Process composition
 
@@ -41,6 +42,8 @@ Decided 2026-11-13 (user). Processes are composed with `go.uber.org/fx`, startin
 Changed 2026-11-13 (user). The first milestone is still selfdev, and it is reached when a person can chat in a web UI with an orchestrated protocol7 ACP session that can change the git repositories and write the implementation. The rest of protocol7 and selfdev is then built from that chat. The milestone spans both repositories: sessions, the shim, the worker and the live output stream in `protocol7`, and the UI and the chat workflow in `protocol7-selfdev`. Section 12 has the order. `docs/status.md` says what exists and what was run.
 
 ## 2. Components and ownership
+
+This table is the target. `p7-worker`, `p7acpshim`, `p7` (without the ticket commands), the consumer worker library and NATS exist in the tree. `ticketd`, `runner`, `webhookd`, the Postgres store and the web UI in this repository do not: the receiver of webhook deliveries and the web UI are in `protocol7-selfdev`, and `docs/status.md` lists what is built.
 
 | Component | Responsibility |
 |---|---|
@@ -466,7 +469,7 @@ Not established: a turn with a proxy-held account against a real provider. Its p
 
 At most 20 agent sessions are open at once across the deployment. Steps that only run a command do not count. The number is one ticketd setting. ticketd counts open session records and registers the new one in one transaction, serialized on that count so two concurrent opens cannot both take the last slot. Over the limit it refuses with a retryable capacity error. The open-session activity's Temporal retry policy does the waiting. That was the first design, with no queue or order. "Shared limits and priority" in section 7 replaces the retry with a priority queue and makes this number one limit among several. An idle session counts until it is closed, so a flow closes its session before a long wait. Reconciliation closes session records whose workflow is gone, so a crash cannot hold a slot for good. Temporal worker slot settings cannot provide this limit: they apply to each worker process separately, and a session spans several activities.
 
-A model account is one login or API key at a model provider. Sessions on the same account share its rate limit and its bill. protocol7 gets logins of its own: one Codex login and four or five Claude accounts (user, 2026-11-12). Every session on Codex shares that one login's rate limit, and a model list can fall back across the Claude accounts but not across Codex accounts. No other credential store uses them, because two stores that hold one login rotate the same refresh token and one of them is revoked (`elee1766/jobcity`, `docs/ops/agent-credentials.md`).
+A model account is one login or API key at a model provider. Sessions on the same account share its rate limit and its bill. protocol7 gets logins of its own: one Codex login and four or five Claude accounts (user, 2026-11-12). Every session on Codex shares that one login's rate limit, and a model list can fall back across the Claude accounts but not across Codex accounts. No other credential store uses them, because two stores that hold one login rotate the same refresh token and one of them is revoked (`elee1766/jobcity`, `jobcity/docs/ops/agent-credentials.md`).
 
 The real tokens live in PDP, one binding per account, and each binding's placeholder is the harness's placeholder for that account (section 9). The workflow gives a session an ordered model list, and the runner starts the harness with it. The harness moves down the list within a turn, so a rate-limited Claude account falls through to the next one with no protocol7 code. When every entry is exhausted, the turn stops with `rate_limit` and a reset time, and Temporal retries after that time. PDP policy must grant the run every account on its list. protocol7 keeps no per-account limits.
 

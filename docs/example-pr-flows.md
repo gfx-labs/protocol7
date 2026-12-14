@@ -105,7 +105,7 @@ Three GitHub Apps, so that a write shows who made it and PDP can limit each one.
 - The App permissions each identity needs were not worked out, except that GitHub documents "Contents" write for a merge.
 - Every identity reads the pull requests it works on. Intake reads with the reviewer identity.
 - As drafted, all three workflows register on one worker. PDP then sees one caller. Each App is one PDP binding, the `github` package sends the placeholder of the binding a function needs, and policy grants that caller all three. The separation between the identities is then this repo's code. Running each workflow's GitHub activities in its own worker deployment gives each binding its own caller. That is open (plan section 9).
-- `cmd/gfx-intake` is a second caller. It only reads GitHub.
+- The stream consumer `gfx-intake` (sketched below, a command of the consumer repository and not of protocol7) is a second caller. It only reads GitHub.
 
 ## The `github` package
 
@@ -758,7 +758,7 @@ func main() {
 The stream consumer is a plain process, not a Temporal worker:
 
 ```go
-// cmd/gfx-intake
+// gfx-intake, a command of the consumer repository (not part of protocol7)
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

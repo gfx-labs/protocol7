@@ -2,7 +2,7 @@
 
 `p7 chat` drives navi chats over A2A from a person's own machine. `p7 chat mcp` serves the same operations as MCP tools over standard input and output, so a local agent such as Claude Code, Codex or jcode can start several navi chats, wait on them and answer their questions. The skill in `skills/navi-chats/SKILL.md` tells an agent how to use them.
 
-navi's side is described in `gfx-labs/protocol7-selfdev` `docs/a2a.md`. In short, each navi project is an A2A agent at `<navi>/a2a/<project>/`. A context is a chat and a task is one turn of it.
+navi's side is described in `protocol7-selfdev/docs/a2a.md`. In short, each navi project is an A2A agent at `<navi>/a2a/<project>/`. A context is a chat and a task is one turn of it.
 
 The client is `pkg/transport/navichat`, over a2a-go v2.9.0 and the official Go MCP SDK.
 

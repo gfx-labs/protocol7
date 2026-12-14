@@ -2,7 +2,7 @@
 
 Proposed, 2026-11-11. Nothing here is decided.
 
-Sources: acpharness `docs/design.md` and `docs/notes/2026-11-11-config-telemetry-server.md` at `d166475`, and `plan.md` in this repo. Only step 1 of acpharness is built (ACP on stdio with a stub turn and no model), so everything below is compared against its design, not against running code.
+Sources: `acpharness/docs/design.md` and `acpharness/docs/notes/2026-11-11-config-telemetry-server.md` at `d166475`, and `plan.md` in this repo. Only step 1 of acpharness is built (ACP on stdio with a stub turn and no model), so everything below is compared against its design, not against running code.
 
 ## How it would run here
 

@@ -4,7 +4,7 @@ Status: pilot steps 1, 2 and 4 are built (protocol7 #39, protocol7-selfdev #136)
 
 ## Goal
 
-navi's HTTP API gets one schema that the server, the web UI and other clients are generated from. Today `pkg/web/server.go` registers 47 routes by hand, and `pkg/web/ts/types.d.ts` restates their JSON shapes by hand ("as far as the page reads them"). Nothing checks that the two agree. Tenants' own tools and the `p7` CLI would also get typed clients from the same schema.
+navi's HTTP API gets one schema that the server, the web UI and other clients are generated from. Before the pilot, `protocol7-selfdev/pkg/web/server.go` registered 47 routes by hand, and a hand-written TypeScript types file in its page restated their JSON shapes ("as far as the page reads them"). Nothing checked that the two agreed. Tenants' own tools and the `p7` CLI would also get typed clients from the same schema.
 
 ## Decision
 
@@ -74,7 +74,7 @@ navi's UI becomes a Vite, React and TypeScript app, built in its own project. It
 `ChatService` first, because it is what A2A, the MCP client and the UI all use.
 
 1. protocol7: buf setup, `proto/navi/v1/chat.proto` and `common.proto`, the access option, generated Go and TS, CI checks.
-2. protocol7-selfdev: implement `ChatService` in `pkg/web` on a `connect.Server` mounted at the same listener, with the access interceptor. The old `/api/projects/{project}/chats...` routes stay and call the same code.
+2. protocol7-selfdev: implement `ChatService` in `protocol7-selfdev/pkg/web` on a `connect.Server` mounted at the same listener, with the access interceptor. The old `/api/projects/{project}/chats...` routes stay and call the same code.
 3. protocol7-selfdev: the React chat pages call `ChatService` through the generated client.
 4. Tests: one `connectinprocess` test of `ChatService` against the chat workflow on Temporal's test environment, covering access (viewer cannot send, non-member gets nothing), create, send, watch and stop.
 5. Measure: binary size, navi memory, and UI load before and after. The project cares about low memory and CPU, so a regression here stops the rollout.

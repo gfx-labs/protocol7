@@ -65,7 +65,7 @@ Three rules keep the workflow correct when other people act on the pull request:
 | Today | Here |
 |---|---|
 | Workflow and trigger blocks in `pack.cue`, and the per-repo instance vars | `Register`, and the settings in `example-pr-flows.md` |
-| The relay and the six-event trigger | `webhookd` and the stream consumer `cmd/gfx-intake` (`example-pr-flows.md`). No delivery becomes a workflow |
+| The relay and the six-event trigger | `webhookd` and the stream consumer `gfx-intake`, a command of the consumer repository (sketched in `example-pr-flows.md`). No delivery becomes a workflow |
 | The 15-minute trigger | `intake.Scan`, started by a Temporal Schedule for each repository |
 | One run per `<pr>@<head>` subject. A new head is a new run with no memory of the last | One `pr_review` ticket and one workflow per pull request. Each review is a round recorded on the ticket |
 | `events.star:review_requests` (dedupe by run key, cap of 10) | `intake.Tickets`. The store refuses a second ticket with the same `Once` key. The cap of 10 open runs is replaced by shared limits |
