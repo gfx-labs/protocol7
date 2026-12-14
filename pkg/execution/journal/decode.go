@@ -2,12 +2,13 @@
 // JSON-RPC messages that crossed its ACP connection, into session events.
 //
 // A decoder keeps state between frames, so it has to see a journal from its
-// first frame. It decodes leniently: a frame it does not understand yields
-// no event, because a newer harness may send updates this code predates.
+// first frame. Unknown updates yield no event, because a newer harness may
+// send updates this code predates. Malformed messages produce diagnostics.
 package journal
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
@@ -61,7 +62,7 @@ func (m rpcMessage) isResponse() bool { return m.Method == "" && len(m.ID) > 0 }
 func (d *Decoder) Decode(frame domain.Frame) []domain.SessionEvent {
 	var message rpcMessage
 	if err := json.Unmarshal(frame.Msg, &message); err != nil {
-		return nil
+		return []domain.SessionEvent{d.decodeError(frame, "JSON-RPC message", err)}
 	}
 	if frame.From == "controller" {
 		return d.fromController(frame, message)
@@ -71,6 +72,12 @@ func (d *Decoder) Decode(frame domain.Frame) []domain.SessionEvent {
 
 func (d *Decoder) event(frame domain.Frame, kind domain.EventKind) domain.SessionEvent {
 	return domain.SessionEvent{Session: d.session, Seq: frame.Seq, Time: time.UnixMilli(frame.T).UTC(), Kind: kind}
+}
+
+func (d *Decoder) decodeError(frame domain.Frame, field string, err error) domain.SessionEvent {
+	event := d.event(frame, domain.EventDecodeError)
+	event.Text = fmt.Sprintf("decode %s: %v", field, err)
+	return event
 }
 
 func (d *Decoder) fromController(frame domain.Frame, message rpcMessage) []domain.SessionEvent {
@@ -98,14 +105,16 @@ func (d *Decoder) fromController(frame domain.Frame, message rpcMessage) []domai
 			Prompt []contentBlock             `json:"prompt"`
 		}
 		if err := json.Unmarshal(message.Params, &params); err != nil {
-			return events
+			return append(events, d.decodeError(frame, "session/prompt params", err))
+		}
+		var meta PromptMeta
+		if raw, ok := params.Meta[MetaKey]; ok {
+			if err := json.Unmarshal(raw, &meta); err != nil {
+				return append(events, d.decodeError(frame, "session/prompt metadata", err))
+			}
 		}
 		d.prompting = true
 		prompt := d.event(frame, domain.EventPrompt)
-		var meta PromptMeta
-		if raw, ok := params.Meta[MetaKey]; ok {
-			_ = json.Unmarshal(raw, &meta)
-		}
 		prompt.Turn = meta.Turn
 		var text strings.Builder
 		for index, block := range params.Prompt {
@@ -131,13 +140,16 @@ func (d *Decoder) fromAgent(frame domain.Frame, message rpcMessage) []domain.Ses
 		Update sessionUpdate `json:"update"`
 	}
 	if err := json.Unmarshal(message.Params, &params); err != nil {
-		return nil
+		return []domain.SessionEvent{d.decodeError(frame, "session/update params", err)}
 	}
 	update := params.Update
 	switch update.Kind {
 	case "agent_message_chunk", "agent_thought_chunk":
 		var block contentBlock
-		if err := json.Unmarshal(update.Content, &block); err != nil || block.Text == "" {
+		if err := json.Unmarshal(update.Content, &block); err != nil {
+			return []domain.SessionEvent{d.decodeError(frame, "session/update content", err)}
+		}
+		if block.Text == "" {
 			return nil
 		}
 		kind := domain.EventMessage
@@ -168,7 +180,12 @@ func (d *Decoder) fromAgent(frame domain.Frame, message rpcMessage) []domain.Ses
 		return []domain.SessionEvent{event}
 	case "usage_update":
 		event := d.event(frame, domain.EventUsage)
-		event.Usage = &domain.UsageEvent{Model: update.model(), Tokens: update.Used, Window: update.Size, Cost: update.Cost}
+		event.Usage = &domain.UsageEvent{Tokens: update.Used, Window: update.Size, Cost: update.Cost}
+		model, err := update.model()
+		if err != nil {
+			return []domain.SessionEvent{event, d.decodeError(frame, "usage_update metadata", err)}
+		}
+		event.Usage.Model = model
 		return []domain.SessionEvent{event}
 	}
 	return nil
@@ -187,7 +204,9 @@ func (d *Decoder) response(frame domain.Frame, message rpcMessage) []domain.Sess
 		StopReason string `json:"stopReason"`
 	}
 	if len(message.Result) > 0 {
-		_ = json.Unmarshal(message.Result, &result)
+		if err := json.Unmarshal(message.Result, &result); err != nil {
+			return []domain.SessionEvent{d.decodeError(frame, "JSON-RPC result", err)}
+		}
 	}
 	switch {
 	case result.StopReason != "":
@@ -263,14 +282,16 @@ type sessionUpdate struct {
 const harnessKey = "towa"
 
 // model is the model that a usage update names in the harness's addition.
-func (u sessionUpdate) model() string {
+func (u sessionUpdate) model() (string, error) {
 	var addition struct {
 		Model string `json:"model"`
 	}
 	if raw, ok := u.Meta[harnessKey]; ok {
-		_ = json.Unmarshal(raw, &addition)
+		if err := json.Unmarshal(raw, &addition); err != nil {
+			return "", err
+		}
 	}
-	return addition.Model
+	return addition.Model, nil
 }
 
 // toolOutput is the text of a tool call's content: its text blocks, and for

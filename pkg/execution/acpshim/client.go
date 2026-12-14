@@ -6,6 +6,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 
 	acp "github.com/gfx-labs/go-acp"
@@ -55,7 +56,9 @@ func Connect(ctx context.Context, dir string, tools Tools) (*Client, error) {
 	}
 	go func() {
 		defer close(client.served)
-		_ = client.acp.Serve(context.Background())
+		if err := client.acp.Serve(context.Background()); err != nil && !errors.Is(err, net.ErrClosed) {
+			slog.WarnContext(ctx, "serve ACP shim connection", "dir", dir, "error", err)
+		}
 	}()
 	return client, nil
 }

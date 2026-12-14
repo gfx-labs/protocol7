@@ -83,6 +83,8 @@ func TestALoadedConversationIsNotShownTwice(t *testing.T) {
 	for _, frame := range readJournal(t) {
 		for _, event := range decoder.Decode(frame) {
 			switch event.Kind {
+			case domain.EventDecodeError:
+				t.Errorf("frame %d: %s", event.Seq, event.Text)
 			case domain.EventPrompt:
 				prompts++
 			case domain.EventTurnEnd:
@@ -108,6 +110,36 @@ func frames(t *testing.T, messages ...[2]string) []domain.Frame {
 		out = append(out, domain.Frame{Seq: int64(index + 1), T: 1700000000000 + int64(index), From: message[0], Msg: json.RawMessage(message[1])})
 	}
 	return out
+}
+
+func TestMalformedFrameReportsDecodeError(t *testing.T) {
+	tests := []struct {
+		name, from, msg, field string
+		usage                  bool
+	}{
+		{"message", "agent", `{"jsonrpc":`, "JSON-RPC message", false},
+		{"prompt metadata", "controller", `{"method":"session/prompt","params":{"_meta":{"p7":{"turn":42}}}}`, "session/prompt metadata", false},
+		{"response", "agent", `{"id":1,"result":{"stopReason":42}}`, "JSON-RPC result", false},
+		{"usage metadata", "agent", `{"method":"session/update","params":{"update":{"sessionUpdate":"usage_update","used":100,"_meta":{"towa":{"model":42}}}}}`, "usage_update metadata", true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			decoder := journal.NewDecoder("s1")
+			frame := domain.Frame{Seq: 42, From: test.from, Msg: json.RawMessage(test.msg)}
+			events := decoder.Decode(frame)
+			if test.usage && len(events) > 0 {
+				usage := events[0].Usage
+				if events[0].Kind != domain.EventUsage || usage == nil || usage.Tokens != 100 || usage.Model != "" {
+					t.Fatalf("valid usage lost or attributed to a model: %+v", events[0])
+				}
+				events = events[1:]
+			}
+			if len(events) != 1 || events[0].Kind != domain.EventDecodeError || events[0].Seq != frame.Seq ||
+				!strings.HasPrefix(events[0].Text, "decode "+test.field+": ") {
+				t.Fatalf("got %+v, want a decode error for %s at frame %d", events, test.field, frame.Seq)
+			}
+		})
+	}
 }
 
 // A turn's usage is the sum of its model requests' usage updates, by model,
