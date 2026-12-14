@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -193,31 +194,37 @@ func queryState(t *testing.T, env *testsuite.TestWorkflowEnvironment) *navi.Chat
 	return state
 }
 
-// toolCalls numbers the tool calls of the tests, for their update IDs.
-var toolCalls int
+// toolCalls numbers the tool calls of the tests, for their update IDs. Fake
+// activities call tools from their own goroutines, so it is atomic.
+var toolCalls atomic.Int64
 
 // callTool calls a tool as the session's agent would, and hands the result to
-// complete.
+// complete. It may be called from a fake activity's goroutine: the update is
+// sent from the test environment's main loop, which owns the environment's
+// update bookkeeping.
 func callTool(t *testing.T, env *testsuite.TestWorkflowEnvironment, session, tool string, arguments any, complete func(p7.ToolResult)) {
 	t.Helper()
 	raw, err := json.Marshal(arguments)
 	if err != nil {
-		t.Fatal(err)
+		t.Error(err)
+		return
 	}
 	// The test environment takes a second update with an ID it has seen, in
 	// any workflow, as the first one again, so each update has its own ID.
-	toolCalls++
-	env.UpdateWorkflow(domain.UpdateToolCall, fmt.Sprintf("%s-%s-%d", session, tool, toolCalls), &testsuite.TestUpdateCallback{
-		OnAccept: func() {},
-		OnReject: func(err error) { t.Errorf("%s rejected: %v", tool, err) },
-		OnComplete: func(value any, err error) {
-			if err != nil {
-				t.Errorf("%s: %v", tool, err)
-				return
-			}
-			complete(value.(p7.ToolResult))
-		},
-	}, p7.ToolCall{Session: session, Tool: tool, Arguments: raw})
+	id := fmt.Sprintf("%s-%s-%d", session, tool, toolCalls.Add(1))
+	env.RegisterDelayedCallback(func() {
+		env.UpdateWorkflow(domain.UpdateToolCall, id, &testsuite.TestUpdateCallback{
+			OnAccept: func() {},
+			OnReject: func(err error) { t.Errorf("%s rejected: %v", tool, err) },
+			OnComplete: func(value any, err error) {
+				if err != nil {
+					t.Errorf("%s: %v", tool, err)
+					return
+				}
+				complete(value.(p7.ToolResult))
+			},
+		}, p7.ToolCall{Session: session, Tool: tool, Arguments: raw})
+	}, 0)
 }
 
 // A message is answered by a turn on the session. The first turn carries the
