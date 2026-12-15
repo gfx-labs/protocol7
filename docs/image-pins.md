@@ -20,9 +20,10 @@ version and the digest selects the exact bytes. Use the top-level image index
 digest from `docker buildx imagetools inspect image:tag`, not a digest listed
 under `Manifests`. This lets the builder select the manifest for its platform.
 When refreshing a base, verify that the index includes `linux/amd64`, which
-the publishing workflows build. Both Dockerfiles build from the same Go base,
-and the `go` CI job fails when their `FROM golang:` references differ. These
-pins are build inputs and are not rewritten by `PinFiles`.
+the publishing workflows build. `scripts/check-image-versions`, run in CI,
+fails when a `FROM` has no digest, when the two Dockerfiles name different
+`golang` references, or when a tag differs from the `go.mod` that owns it.
+These pins are build inputs and are not rewritten by `PinFiles`.
 
 ## Workflow action pins
 
