@@ -34,7 +34,7 @@ func subchatEnvironment(t *testing.T) (*testsuite.TestWorkflowEnvironment, *sess
 
 func spawnUpdate(t *testing.T, env *testsuite.TestWorkflowEnvironment, parent, task string, complete func(string, error)) {
 	t.Helper()
-	err := env.UpdateWorkflowByID(chat.WorkflowID(parent), chat.UpdateSpawn, fmt.Sprintf("spawn-%d", toolCalls.Add(1)), &testsuite.TestUpdateCallback{
+	err := env.UpdateWorkflowByID(chat.WorkflowID(parent), chat.UpdateSpawn, updateID("spawn"), &testsuite.TestUpdateCallback{
 		OnAccept: func() {},
 		OnReject: func(err error) { complete("", err) },
 		OnComplete: func(value any, err error) {
@@ -378,7 +378,7 @@ func TestRefusedSpawnIsRejectedBeforeAcceptance(t *testing.T) {
 			}
 			accepted, rejected := false, false
 			env.RegisterDelayedCallback(func() {
-				err := env.UpdateWorkflowByID(chat.WorkflowID("c1"), chat.UpdateSpawn, fmt.Sprintf("spawn-%d", toolCalls.Add(1)), &testsuite.TestUpdateCallback{
+				err := env.UpdateWorkflowByID(chat.WorkflowID("c1"), chat.UpdateSpawn, updateID("spawn"), &testsuite.TestUpdateCallback{
 					OnAccept:   func() { accepted = true },
 					OnReject:   func(error) { rejected = true },
 					OnComplete: func(any, error) {},

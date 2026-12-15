@@ -194,9 +194,16 @@ func queryState(t *testing.T, env *testsuite.TestWorkflowEnvironment) *navi.Chat
 	return state
 }
 
-// toolCalls numbers the tool calls of the tests, for their update IDs. Fake
-// activities call tools from their own goroutines, so it is atomic.
-var toolCalls atomic.Int64
+// updates numbers the updates the tests send. Fake activities send them from
+// their own goroutines, so it is atomic.
+var updates atomic.Int64
+
+// updateID is a new update ID that starts with prefix. The test environment
+// takes a second update with an ID it has seen, in any workflow, as the first
+// one again, so each update has its own ID.
+func updateID(prefix string) string {
+	return fmt.Sprintf("%s-%d", prefix, updates.Add(1))
+}
 
 // callTool calls a tool as the session's agent would, and hands the result to
 // complete. It may be called from a fake activity's goroutine: the update is
@@ -209,9 +216,7 @@ func callTool(t *testing.T, env *testsuite.TestWorkflowEnvironment, session, too
 		t.Error(err)
 		return
 	}
-	// The test environment takes a second update with an ID it has seen, in
-	// any workflow, as the first one again, so each update has its own ID.
-	id := fmt.Sprintf("%s-%s-%d", session, tool, toolCalls.Add(1))
+	id := updateID(session + "-" + tool)
 	env.RegisterDelayedCallback(func() {
 		env.UpdateWorkflow(domain.UpdateToolCall, id, &testsuite.TestUpdateCallback{
 			OnAccept: func() {},
