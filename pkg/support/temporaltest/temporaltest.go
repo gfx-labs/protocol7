@@ -1,14 +1,16 @@
 // Package temporaltest starts a Temporal development server for tests that
 // need a real one, with the Temporal CLI found on PATH.
 //
-// A test that needs the CLI skips when it is missing or cannot run. A binary
+// A test that needs the CLI skips when it is missing or cannot run, unless
+// RequireEnv is set, as CI sets it, in which case the test fails. A binary
 // that exists and cannot start, such as a version manager's shim with no
 // version set, is probed once with "temporal --version" under a short
-// deadline, so that it skips the test and does not hang the test binary.
+// deadline, so that it does not hang the test binary.
 package temporaltest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -20,35 +22,36 @@ import (
 	"go.temporal.io/sdk/testsuite"
 )
 
+// RequireEnv, when set to any value, makes a missing or broken CLI fail the
+// test instead of skipping it, so that an environment that installs the CLI
+// cannot pass without running the tests that need it.
+const RequireEnv = "P7_TEST_REQUIRE_TEMPORAL"
+
 const (
+	// cli is the name of the Temporal CLI on PATH.
+	cli = "temporal"
 	// probeTimeout bounds "temporal --version", which a working CLI answers at once.
 	probeTimeout = 10 * time.Second
+	// probeWaitDelay bounds the wait for the output pipe after the probe is
+	// killed, which a shim's child process may hold open.
+	probeWaitDelay = time.Second
 	// startTimeout bounds a development server's start until it accepts connections.
 	startTimeout = 60 * time.Second
-)
-
-var (
-	findOnce sync.Once
-	foundCLI string
-	foundErr error
 )
 
 // find returns the Temporal CLI on PATH after checking that it runs. It does
 // so once for the test binary, so a broken CLI costs one probe and not one for
 // each test.
-func find() (string, error) {
-	findOnce.Do(func() {
-		path, err := exec.LookPath("temporal")
-		if err != nil {
-			foundErr = fmt.Errorf("the temporal CLI is not on PATH")
-			return
-		}
-		if foundErr = probe(path, probeTimeout); foundErr == nil {
-			foundCLI = path
-		}
-	})
-	return foundCLI, foundErr
-}
+var find = sync.OnceValues(func() (string, error) {
+	path, err := exec.LookPath(cli)
+	if err != nil {
+		return "", errors.New("the temporal CLI is not on PATH")
+	}
+	if err := probe(path, probeTimeout); err != nil {
+		return "", err
+	}
+	return path, nil
+})
 
 // probe runs "<path> --version" and fails when it does not succeed within the
 // timeout.
@@ -56,26 +59,28 @@ func probe(path string, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	command := exec.CommandContext(ctx, path, "--version")
-	// A shim's child may keep the output pipe open after the kill.
-	command.WaitDelay = time.Second
+	command.WaitDelay = probeWaitDelay
 	output, err := command.CombinedOutput()
-	if err == nil {
+	switch {
+	case err == nil:
 		return nil
+	case ctx.Err() != nil:
+		return fmt.Errorf("the temporal CLI at %s gave no answer within %s", path, timeout)
+	default:
+		return fmt.Errorf("the temporal CLI at %s cannot run (%w): %s", path, err, strings.TrimSpace(string(output)))
 	}
-	reason := strings.TrimSpace(string(output))
-	if ctx.Err() != nil {
-		reason = fmt.Sprintf("no answer within %s", timeout)
-	}
-	return fmt.Errorf("the temporal CLI at %s cannot run (%v): %s", path, err, reason)
 }
 
-// Start skips the test when the Temporal CLI is missing or cannot run, and
-// otherwise starts a development server that stops when the test ends. A
-// server that is not ready in time fails the test.
+// Start starts a development server that stops when the test ends. When the
+// Temporal CLI is missing or cannot run it skips the test, or fails it when
+// RequireEnv is set. A server that is not ready in time fails the test.
 func Start(t testing.TB) *testsuite.DevServer {
 	t.Helper()
 	path, err := find()
 	if err != nil {
+		if os.Getenv(RequireEnv) != "" {
+			t.Fatalf("%v (%s is set)", err, RequireEnv)
+		}
 		t.Skip(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)

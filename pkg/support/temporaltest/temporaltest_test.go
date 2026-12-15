@@ -17,23 +17,30 @@ func script(t *testing.T, body string) string {
 	return path
 }
 
-func TestProbeFailsForACLIThatCannotRunAndPassesForOneThatCan(t *testing.T) {
-	if err := probe(script(t, "echo temporal version 1.9.1"), time.Second); err != nil {
-		t.Errorf("a working CLI: %v", err)
-	}
-	err := probe(script(t, "echo 'No version is set for shim' >&2; exit 1"), time.Second)
-	if err == nil || !strings.Contains(err.Error(), "No version is set for shim") {
-		t.Errorf("a failing CLI: %v", err)
-	}
-}
-
-func TestProbeGivesUpOnACLIThatHangs(t *testing.T) {
-	start := time.Now()
-	err := probe(script(t, "sleep 30"), 200*time.Millisecond)
-	if err == nil || !strings.Contains(err.Error(), "no answer within") {
-		t.Errorf("a hanging CLI: %v", err)
-	}
-	if elapsed := time.Since(start); elapsed > 5*time.Second {
-		t.Errorf("the probe took %s", elapsed)
+func TestProbe(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		body    string
+		timeout time.Duration
+		wantErr string // empty for a CLI that runs
+	}{
+		{name: "a working CLI", body: "echo temporal version 1.9.1", timeout: 5 * time.Second},
+		{name: "a failing CLI", body: "echo 'No version is set for shim' >&2; exit 1", timeout: 5 * time.Second, wantErr: "No version is set for shim"},
+		// The probe's own bound, and not the script's sleep, ends the run.
+		{name: "a hanging CLI", body: "sleep 30", timeout: 200 * time.Millisecond, wantErr: "no answer within 200ms"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			start := time.Now()
+			err := probe(script(t, test.body), test.timeout)
+			switch {
+			case test.wantErr == "" && err != nil:
+				t.Errorf("probe: %v", err)
+			case test.wantErr != "" && (err == nil || !strings.Contains(err.Error(), test.wantErr)):
+				t.Errorf("probe: %v, want an error with %q", err, test.wantErr)
+			}
+			if elapsed := time.Since(start); elapsed > test.timeout+probeWaitDelay+time.Second {
+				t.Errorf("the probe took %s", elapsed)
+			}
+		})
 	}
 }

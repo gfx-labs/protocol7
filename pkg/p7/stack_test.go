@@ -17,7 +17,8 @@ import (
 // startStack runs a Temporal development server, a core worker on host
 // "test" whose harness is this test binary as the scripted agent named by
 // agentVar, and a consumer worker on the queue "consumer" with the workflows
-// register adds. It skips the test when the temporal CLI is missing or cannot run.
+// register adds. It skips the test as temporaltest.Start does when the
+// temporal CLI is missing or cannot run.
 func startStack(t *testing.T, agentVar string, register func(*p7.Worker)) client.Client {
 	t.Helper()
 	return startStackWith(t, agentVar, p7.WorkerConfig{}, register)
