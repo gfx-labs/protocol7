@@ -52,6 +52,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bin"
           tar -xzf temporal.tgz -C "$RUNNER_TEMP/bin" temporal
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: scripts/check-image-versions
       - run: go build ./...
       - run: go vet ./...
       - name: gofmt
