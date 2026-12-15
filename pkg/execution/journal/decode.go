@@ -2,8 +2,10 @@
 // JSON-RPC messages that crossed its ACP connection, into session events.
 //
 // A decoder keeps state between frames, so it has to see a journal from its
-// first frame. Unknown updates yield no event, because a newer harness may
-// send updates this code predates. Malformed messages produce diagnostics.
+// first frame. Unknown update kinds and unknown fields yield no event, because
+// a newer harness may send what this code predates. A message this code reads
+// that does not have the shape it expects yields a decode error event after
+// the events of what could still be read from it.
 package journal
 
 import (
@@ -103,23 +105,19 @@ func (d *Decoder) fromController(frame domain.Frame, message rpcMessage) []domai
 		d.loading = true
 	case "session/prompt":
 		var params struct {
-			Meta   map[string]json.RawMessage `json:"_meta"`
-			Prompt []contentBlock             `json:"prompt"`
+			Meta   json.RawMessage `json:"_meta"`
+			Prompt []contentBlock  `json:"prompt"`
 		}
 		if err := json.Unmarshal(message.Params, &params); err != nil {
 			return append(events, d.decodeError(frame, "session/prompt params", err))
 		}
 		// The agent runs a prompt whatever its _meta holds, so a prompt with
-		// unreadable metadata still starts a turn. Its turn ID is unknown and
-		// its text includes any context blocks.
+		// unreadable metadata still starts a turn and keeps each field that
+		// could be read. Without a turn ID the turn cannot be matched, and
+		// without a context count its text includes the context blocks.
 		d.prompting = true
 		var meta PromptMeta
-		var metaErr error
-		if raw, ok := params.Meta[MetaKey]; ok {
-			if metaErr = json.Unmarshal(raw, &meta); metaErr != nil {
-				meta = PromptMeta{}
-			}
-		}
+		metaErr := metaEntry(params.Meta, MetaKey, &meta)
 		prompt := d.event(frame, domain.EventPrompt)
 		prompt.Turn = meta.Turn
 		var text strings.Builder
@@ -146,58 +144,141 @@ func (d *Decoder) fromAgent(frame domain.Frame, message rpcMessage) []domain.Ses
 		return nil
 	}
 	var params struct {
-		Update sessionUpdate `json:"update"`
+		Update json.RawMessage `json:"update"`
 	}
 	if err := json.Unmarshal(message.Params, &params); err != nil {
 		return []domain.SessionEvent{d.decodeError(frame, "session/update params", err)}
 	}
-	update := params.Update
-	switch update.Kind {
-	case "agent_message_chunk", "agent_thought_chunk":
-		var block contentBlock
-		if err := json.Unmarshal(update.Content, &block); err != nil {
-			return []domain.SessionEvent{d.decodeError(frame, "session/update content", err)}
-		}
-		if block.Text == "" {
-			return nil
-		}
-		kind := domain.EventMessage
-		if update.Kind == "agent_thought_chunk" {
-			kind = domain.EventThought
-		}
-		event := d.event(frame, kind)
-		event.Text = block.Text
-		return []domain.SessionEvent{event}
-	case "tool_call", "tool_call_update":
-		kind := domain.EventToolCall
-		if update.Kind == "tool_call_update" {
-			kind = domain.EventToolUpdate
-		}
-		event := d.event(frame, kind)
-		event.Tool = &domain.ToolEvent{
-			ID:     update.ToolCallID,
-			Title:  update.Title,
-			Kind:   update.ToolKind,
-			Status: update.Status,
-			Input:  cut(compactJSON(update.RawInput), domain.ToolTextLimit),
-			Output: cut(toolOutput(update.Content), domain.ToolTextLimit),
-		}
-		return []domain.SessionEvent{event}
+	if len(params.Update) == 0 {
+		return nil
+	}
+	// The kind is read before the payload, so that an unknown kind is skipped
+	// whatever types its fields have.
+	var head struct {
+		Kind string `json:"sessionUpdate"`
+	}
+	if err := json.Unmarshal(params.Update, &head); err != nil {
+		return []domain.SessionEvent{d.decodeError(frame, "session/update kind", err)}
+	}
+	switch head.Kind {
+	case "agent_message_chunk":
+		return d.chunk(frame, head.Kind, domain.EventMessage, params.Update)
+	case "agent_thought_chunk":
+		return d.chunk(frame, head.Kind, domain.EventThought, params.Update)
+	case "tool_call":
+		return d.toolCall(frame, head.Kind, domain.EventToolCall, params.Update)
+	case "tool_call_update":
+		return d.toolCall(frame, head.Kind, domain.EventToolUpdate, params.Update)
 	case "plan":
-		event := d.event(frame, domain.EventPlan)
-		event.Plan = update.Entries
-		return []domain.SessionEvent{event}
+		return d.plan(frame, head.Kind, params.Update)
 	case "usage_update":
-		event := d.event(frame, domain.EventUsage)
-		event.Usage = &domain.UsageEvent{Tokens: update.Used, Window: update.Size, Cost: update.Cost}
-		model, err := update.model()
-		if err != nil {
-			return []domain.SessionEvent{event, d.decodeError(frame, "usage_update metadata", err)}
-		}
-		event.Usage.Model = model
-		return []domain.SessionEvent{event}
+		return d.usage(frame, head.Kind, params.Update)
 	}
 	return nil
+}
+
+// updateError reports a session/update of the named kind whose payload could
+// not be read.
+func (d *Decoder) updateError(frame domain.Frame, kind string, err error) []domain.SessionEvent {
+	return []domain.SessionEvent{d.decodeError(frame, kind+" update", err)}
+}
+
+func (d *Decoder) chunk(frame domain.Frame, kind string, event domain.EventKind, raw json.RawMessage) []domain.SessionEvent {
+	var update struct {
+		Content contentBlock `json:"content"`
+	}
+	if err := json.Unmarshal(raw, &update); err != nil {
+		return d.updateError(frame, kind, err)
+	}
+	if update.Content.Text == "" {
+		return nil
+	}
+	out := d.event(frame, event)
+	out.Text = update.Content.Text
+	return []domain.SessionEvent{out}
+}
+
+func (d *Decoder) toolCall(frame domain.Frame, kind string, event domain.EventKind, raw json.RawMessage) []domain.SessionEvent {
+	var update struct {
+		ToolCallID string          `json:"toolCallId"`
+		Title      string          `json:"title"`
+		Kind       string          `json:"kind"`
+		Status     string          `json:"status"`
+		RawInput   json.RawMessage `json:"rawInput"`
+		Content    json.RawMessage `json:"content"`
+	}
+	if err := json.Unmarshal(raw, &update); err != nil {
+		return d.updateError(frame, kind, err)
+	}
+	out := d.event(frame, event)
+	out.Tool = &domain.ToolEvent{
+		ID:     update.ToolCallID,
+		Title:  update.Title,
+		Kind:   update.Kind,
+		Status: update.Status,
+		Input:  cut(compactJSON(update.RawInput), domain.ToolTextLimit),
+	}
+	output, err := toolOutput(update.Content)
+	out.Tool.Output = cut(output, domain.ToolTextLimit)
+	if err != nil {
+		return []domain.SessionEvent{out, d.decodeError(frame, kind+" content", err)}
+	}
+	return []domain.SessionEvent{out}
+}
+
+func (d *Decoder) plan(frame domain.Frame, kind string, raw json.RawMessage) []domain.SessionEvent {
+	var update struct {
+		Entries []domain.PlanEntry `json:"entries"`
+	}
+	if err := json.Unmarshal(raw, &update); err != nil {
+		return d.updateError(frame, kind, err)
+	}
+	out := d.event(frame, domain.EventPlan)
+	out.Plan = update.Entries
+	return []domain.SessionEvent{out}
+}
+
+// usage reads a usage update. towa names the model under its key in _meta,
+// which is read on its own so that unreadable metadata loses only the model.
+func (d *Decoder) usage(frame domain.Frame, kind string, raw json.RawMessage) []domain.SessionEvent {
+	var update struct {
+		Size int64           `json:"size"`
+		Used int64           `json:"used"`
+		Cost *domain.Cost    `json:"cost"`
+		Meta json.RawMessage `json:"_meta"`
+	}
+	if err := json.Unmarshal(raw, &update); err != nil {
+		return d.updateError(frame, kind, err)
+	}
+	var addition struct {
+		Model string `json:"model"`
+	}
+	metaErr := metaEntry(update.Meta, harnessKey, &addition)
+	out := d.event(frame, domain.EventUsage)
+	out.Usage = &domain.UsageEvent{Model: addition.Model, Tokens: update.Used, Window: update.Size, Cost: update.Cost}
+	if metaErr != nil {
+		return []domain.SessionEvent{out, d.decodeError(frame, kind+" metadata", metaErr)}
+	}
+	return []domain.SessionEvent{out}
+}
+
+// metaEntry decodes the entry under key of a message's _meta into target.
+// Missing metadata or a missing entry leaves target as it is. A field of the
+// entry with the wrong type is reported and the entry's other fields are
+// still read, as encoding/json does for a type mismatch.
+func metaEntry(raw json.RawMessage, key string, target any) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	var meta map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		return err
+	}
+	entry, ok := meta[key]
+	if !ok {
+		return nil
+	}
+	return json.Unmarshal(entry, target)
 }
 
 // response handles an answer of the agent to a request of the client. The
@@ -226,15 +307,20 @@ func (d *Decoder) response(frame domain.Frame, message rpcMessage) []domain.Sess
 	case message.Error != nil && d.prompting:
 		d.prompting = false
 		end := d.event(frame, domain.EventTurnEnd)
-		end.End = &domain.TurnEnd{StopReason: domain.StopFailed, Failure: failure(*message.Error)}
+		turnFailure, err := failure(*message.Error)
+		end.End = &domain.TurnEnd{StopReason: domain.StopFailed, Failure: turnFailure}
+		if err != nil {
+			return []domain.SessionEvent{end, d.decodeError(frame, "JSON-RPC error data", err)}
+		}
 		return []domain.SessionEvent{end}
 	}
 	return nil
 }
 
 // failure reads the harness's typed stop from an error's data. towa puts it
-// under "towa"."stop". Another harness gets the message alone.
-func failure(rpc rpcError) *domain.TurnFailure {
+// under "towa"."stop". Another harness gets the message alone. Data that
+// cannot be read leaves the message and is reported.
+func failure(rpc rpcError) (*domain.TurnFailure, error) {
 	out := &domain.TurnFailure{Message: rpc.Message}
 	var data struct {
 		Error string `json:"error"`
@@ -248,8 +334,11 @@ func failure(rpc rpcError) *domain.TurnFailure {
 			} `json:"stop"`
 		} `json:"towa"`
 	}
-	if len(rpc.Data) == 0 || json.Unmarshal(rpc.Data, &data) != nil {
-		return out
+	if len(rpc.Data) == 0 {
+		return out, nil
+	}
+	if err := json.Unmarshal(rpc.Data, &data); err != nil {
+		return out, err
 	}
 	if data.Error != "" {
 		out.Message = data.Error
@@ -260,7 +349,7 @@ func failure(rpc rpcError) *domain.TurnFailure {
 			out.Message = stop.Message
 		}
 	}
-	return out
+	return out, nil
 }
 
 type contentBlock struct {
@@ -268,46 +357,14 @@ type contentBlock struct {
 	Text string `json:"text"`
 }
 
-// sessionUpdate holds the fields of the session/update kinds this package
-// reads. Content is one block for a message chunk and a list for a tool call.
-type sessionUpdate struct {
-	Kind       string             `json:"sessionUpdate"`
-	Content    json.RawMessage    `json:"content"`
-	ToolCallID string             `json:"toolCallId"`
-	Title      string             `json:"title"`
-	ToolKind   string             `json:"kind"`
-	Status     string             `json:"status"`
-	RawInput   json.RawMessage    `json:"rawInput"`
-	Entries    []domain.PlanEntry `json:"entries"`
-	// Size, Used and Cost are those of a usage update.
-	Size int64        `json:"size"`
-	Used int64        `json:"used"`
-	Cost *domain.Cost `json:"cost"`
-	// Meta holds the harness's addition. towa names the model under "towa".
-	Meta map[string]json.RawMessage `json:"_meta"`
-}
-
 // harnessKey is where towa puts its addition to the _meta of a message.
 const harnessKey = "towa"
 
-// model is the model that a usage update names in the harness's addition.
-func (u sessionUpdate) model() (string, error) {
-	var addition struct {
-		Model string `json:"model"`
-	}
-	if raw, ok := u.Meta[harnessKey]; ok {
-		if err := json.Unmarshal(raw, &addition); err != nil {
-			return "", err
-		}
-	}
-	return addition.Model, nil
-}
-
 // toolOutput is the text of a tool call's content: its text blocks, and for
 // an edit the path and the new text.
-func toolOutput(raw json.RawMessage) string {
+func toolOutput(raw json.RawMessage) (string, error) {
 	if len(raw) == 0 {
-		return ""
+		return "", nil
 	}
 	var items []struct {
 		Type    string       `json:"type"`
@@ -316,7 +373,7 @@ func toolOutput(raw json.RawMessage) string {
 		NewText string       `json:"newText"`
 	}
 	if err := json.Unmarshal(raw, &items); err != nil {
-		return ""
+		return "", err
 	}
 	var out strings.Builder
 	for _, item := range items {
@@ -329,7 +386,7 @@ func toolOutput(raw json.RawMessage) string {
 			out.WriteString(item.NewText)
 		}
 	}
-	return out.String()
+	return out.String(), nil
 }
 
 func compactJSON(raw json.RawMessage) string {
