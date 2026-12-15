@@ -34,8 +34,7 @@ func subchatEnvironment(t *testing.T) (*testsuite.TestWorkflowEnvironment, *sess
 
 func spawnUpdate(t *testing.T, env *testsuite.TestWorkflowEnvironment, parent, task string, complete func(string, error)) {
 	t.Helper()
-	toolCalls++
-	err := env.UpdateWorkflowByID(chat.WorkflowID(parent), chat.UpdateSpawn, fmt.Sprintf("spawn-%d", toolCalls), &testsuite.TestUpdateCallback{
+	err := env.UpdateWorkflowByID(chat.WorkflowID(parent), chat.UpdateSpawn, updateID("spawn"), &testsuite.TestUpdateCallback{
 		OnAccept: func() {},
 		OnReject: func(err error) { complete("", err) },
 		OnComplete: func(value any, err error) {
@@ -149,13 +148,19 @@ func TestStoppedChildWaitsForGuidanceAndWakesParent(t *testing.T) {
 
 func TestStopWhileChildTurnStartsWaitsForGuidance(t *testing.T) {
 	env, sessions := newEnvironment(t)
+	// The stop is sent while the parent is being told that m1 started, the
+	// window between taking the message and running its turn. The test
+	// environment handles callbacks in the order they are posted, so the
+	// stop reaches the chat before the report completes.
 	env.OnSignalExternalWorkflow(mock.Anything, "parent", "", chat.SignalReport, mock.MatchedBy(func(report *chat.Report) bool {
 		return report.GetStarted() && report.GetMessage() == "m1"
-	})).Return(nil).After(time.Second)
+	})).Return(func(string, string, string, string, any) error {
+		env.SignalWorkflow(chat.SignalStop, &chat.Action{})
+		return nil
+	}).Once()
 	env.OnSignalExternalWorkflow(mock.Anything, "parent", "", chat.SignalReport, mock.Anything).Return(nil)
 	state := newChat("must not start")
 	state.Request.Parent, state.Request.Owner = "parent", "parent"
-	env.RegisterDelayedCallback(func() { env.SignalWorkflow(chat.SignalStop, &chat.Action{}) }, time.Millisecond)
 	env.RegisterDelayedCallback(func() {
 		stopped := queryState(t, env)
 		if stopped.Status != chat.StatusIdle || !stopped.Attention || !stopped.Result.GetStopped() || len(sessions.turns) != 0 {
@@ -373,8 +378,7 @@ func TestRefusedSpawnIsRejectedBeforeAcceptance(t *testing.T) {
 			}
 			accepted, rejected := false, false
 			env.RegisterDelayedCallback(func() {
-				toolCalls++
-				err := env.UpdateWorkflowByID(chat.WorkflowID("c1"), chat.UpdateSpawn, fmt.Sprintf("spawn-%d", toolCalls), &testsuite.TestUpdateCallback{
+				err := env.UpdateWorkflowByID(chat.WorkflowID("c1"), chat.UpdateSpawn, updateID("spawn"), &testsuite.TestUpdateCallback{
 					OnAccept:   func() { accepted = true },
 					OnReject:   func(error) { rejected = true },
 					OnComplete: func(any, error) {},
