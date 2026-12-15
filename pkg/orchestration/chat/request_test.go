@@ -39,8 +39,7 @@ func passRequestSignals(env *testsuite.TestWorkflowEnvironment) {
 // updateRequest is what navi does: an update to the request workflow.
 func updateRequest(t *testing.T, env *testsuite.TestWorkflowEnvironment, id, update string, arg any) {
 	t.Helper()
-	toolCalls++
-	err := env.UpdateWorkflowByID(chat.ProjectRequestWorkflowID(id), update, "navi-"+update+"-"+id+"-"+string(rune('a'+toolCalls%26)), &testsuite.TestUpdateCallback{
+	err := env.UpdateWorkflowByID(chat.ProjectRequestWorkflowID(id), update, updateID("navi-"+update+"-"+id), &testsuite.TestUpdateCallback{
 		OnAccept: func() {},
 		OnReject: func(err error) { t.Errorf("%s rejected: %v", update, err) },
 		OnComplete: func(_ any, err error) {
