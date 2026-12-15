@@ -74,9 +74,11 @@ func (d *Decoder) event(frame domain.Frame, kind domain.EventKind) domain.Sessio
 	return domain.SessionEvent{Session: d.session, Seq: frame.Seq, Time: time.UnixMilli(frame.T).UTC(), Kind: kind}
 }
 
-func (d *Decoder) decodeError(frame domain.Frame, field string, err error) domain.SessionEvent {
+// decodeError reports that part of a frame could not be decoded. Text names
+// the part and the error.
+func (d *Decoder) decodeError(frame domain.Frame, part string, err error) domain.SessionEvent {
 	event := d.event(frame, domain.EventDecodeError)
-	event.Text = fmt.Sprintf("decode %s: %v", field, err)
+	event.Text = fmt.Sprintf("decode %s: %v", part, err)
 	return event
 }
 
@@ -107,13 +109,17 @@ func (d *Decoder) fromController(frame domain.Frame, message rpcMessage) []domai
 		if err := json.Unmarshal(message.Params, &params); err != nil {
 			return append(events, d.decodeError(frame, "session/prompt params", err))
 		}
+		// The agent runs a prompt whatever its _meta holds, so a prompt with
+		// unreadable metadata still starts a turn. Its turn ID is unknown and
+		// its text includes any context blocks.
+		d.prompting = true
 		var meta PromptMeta
+		var metaErr error
 		if raw, ok := params.Meta[MetaKey]; ok {
-			if err := json.Unmarshal(raw, &meta); err != nil {
-				return append(events, d.decodeError(frame, "session/prompt metadata", err))
+			if metaErr = json.Unmarshal(raw, &meta); metaErr != nil {
+				meta = PromptMeta{}
 			}
 		}
-		d.prompting = true
 		prompt := d.event(frame, domain.EventPrompt)
 		prompt.Turn = meta.Turn
 		var text strings.Builder
@@ -125,6 +131,9 @@ func (d *Decoder) fromController(frame domain.Frame, message rpcMessage) []domai
 		}
 		prompt.Text = text.String()
 		events = append(events, prompt)
+		if metaErr != nil {
+			events = append(events, d.decodeError(frame, "session/prompt metadata", metaErr))
+		}
 	}
 	return events
 }

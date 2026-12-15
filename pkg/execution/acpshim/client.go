@@ -34,8 +34,9 @@ type Client struct {
 // Connect dials the shim of dir. With tools set, a session opened or loaded
 // on the connection offers them to the agent, and the connection answers
 // the agent's calls of them. Nil offers none. If tools also implements
-// Permissions, it decides the agent's permission requests.
-func Connect(ctx context.Context, dir string, tools Tools) (*Client, error) {
+// Permissions, it decides the agent's permission requests. A connection that
+// ends with a failure rather than a close by either side is logged to logger.
+func Connect(ctx context.Context, dir string, tools Tools, logger *slog.Logger) (*Client, error) {
 	connection, reader, welcome, err := acphost.Connect(ctx, dir, acphost.WithMethodPrefix(methodPrefix))
 	if err != nil {
 		if reason := ExitReason(dir); reason != "" {
@@ -56,8 +57,10 @@ func Connect(ctx context.Context, dir string, tools Tools) (*Client, error) {
 	}
 	go func() {
 		defer close(client.served)
+		// Serve returns nil when the shim closes the connection and
+		// net.ErrClosed when Close does.
 		if err := client.acp.Serve(context.Background()); err != nil && !errors.Is(err, net.ErrClosed) {
-			slog.WarnContext(ctx, "serve ACP shim connection", "dir", dir, "error", err)
+			logger.Warn("the shim connection failed", "dir", dir, "error", err)
 		}
 	}()
 	return client, nil

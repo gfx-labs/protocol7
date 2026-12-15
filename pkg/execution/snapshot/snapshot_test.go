@@ -65,9 +65,10 @@ func TestARoundTripKeepsModesLinksAndTimes(t *testing.T) {
 	write(t, filepath.Join(root, "work/repo/node_modules/dep/index.js"), "x", 0o644)
 	write(t, filepath.Join(root, "work/target/debug/bin"), "x", 0o755)
 	write(t, filepath.Join(root, "shim/journal.ndjson"), "{}\n", 0o600)
+	// The mode is set after Mkdir because the umask masks Mkdir's mode.
 	const emptyMode = 0o755
 	empty := filepath.Join(root, "work/empty")
-	if err := os.Mkdir(empty, 0o700); err != nil {
+	if err := os.Mkdir(empty, emptyMode); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(empty, emptyMode); err != nil {

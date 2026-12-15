@@ -112,33 +112,74 @@ func frames(t *testing.T, messages ...[2]string) []domain.Frame {
 	return out
 }
 
+const (
+	promptWithBadMeta = `{"id":1,"method":"session/prompt","params":{"_meta":{"p7":{"turn":42}},"prompt":[{"type":"text","text":"hi"}]}}`
+	usageWithBadMeta  = `{"method":"session/update","params":{"update":{"sessionUpdate":"usage_update","used":100,"_meta":{"towa":{"model":42}}}}}`
+)
+
+// A frame, or a part of one, that does not have the expected shape yields a
+// decode error at the frame's sequence number, after the events of what
+// could be read.
 func TestMalformedFrameReportsDecodeError(t *testing.T) {
 	tests := []struct {
-		name, from, msg, field string
-		usage                  bool
+		name, from, msg, part string
+		before                []domain.EventKind
 	}{
-		{"message", "agent", `{"jsonrpc":`, "JSON-RPC message", false},
-		{"prompt metadata", "controller", `{"method":"session/prompt","params":{"_meta":{"p7":{"turn":42}}}}`, "session/prompt metadata", false},
-		{"response", "agent", `{"id":1,"result":{"stopReason":42}}`, "JSON-RPC result", false},
-		{"usage metadata", "agent", `{"method":"session/update","params":{"update":{"sessionUpdate":"usage_update","used":100,"_meta":{"towa":{"model":42}}}}}`, "usage_update metadata", true},
+		{"message", "agent", `{"jsonrpc":`, "JSON-RPC message", nil},
+		{"prompt params", "controller", `{"method":"session/prompt","params":{"prompt":"hi"}}`, "session/prompt params", nil},
+		{"prompt metadata", "controller", promptWithBadMeta, "session/prompt metadata", []domain.EventKind{domain.EventPrompt}},
+		{"update params", "agent", `{"method":"session/update","params":{"update":{"sessionUpdate":42}}}`, "session/update params", nil},
+		{"update content", "agent", `{"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":"hi"}}}`, "session/update content", nil},
+		{"usage metadata", "agent", usageWithBadMeta, "usage_update metadata", []domain.EventKind{domain.EventUsage}},
+		{"response", "agent", `{"id":1,"result":{"stopReason":42}}`, "JSON-RPC result", nil},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			decoder := journal.NewDecoder("s1")
 			frame := domain.Frame{Seq: 42, From: test.from, Msg: json.RawMessage(test.msg)}
-			events := decoder.Decode(frame)
-			if test.usage && len(events) > 0 {
-				usage := events[0].Usage
-				if events[0].Kind != domain.EventUsage || usage == nil || usage.Tokens != 100 || usage.Model != "" {
-					t.Fatalf("valid usage lost or attributed to a model: %+v", events[0])
-				}
-				events = events[1:]
+			events := journal.NewDecoder("s1").Decode(frame)
+			if len(events) != len(test.before)+1 {
+				t.Fatalf("got %+v, want %v then a decode error", events, test.before)
 			}
-			if len(events) != 1 || events[0].Kind != domain.EventDecodeError || events[0].Seq != frame.Seq ||
-				!strings.HasPrefix(events[0].Text, "decode "+test.field+": ") {
-				t.Fatalf("got %+v, want a decode error for %s at frame %d", events, test.field, frame.Seq)
+			for index, kind := range test.before {
+				if events[index].Kind != kind {
+					t.Errorf("event %d is %s, want %s", index, events[index].Kind, kind)
+				}
+			}
+			last := events[len(events)-1]
+			if last.Kind != domain.EventDecodeError || last.Seq != frame.Seq || !strings.HasPrefix(last.Text, "decode "+test.part+": ") {
+				t.Errorf("got %+v, want a decode error for %s at frame %d", last, test.part, frame.Seq)
 			}
 		})
+	}
+}
+
+// Malformed metadata loses only what it holds: the prompt still starts a
+// turn that an error answer ends, and the usage update still counts.
+func TestMalformedMetadataKeepsTheRestOfTheFrame(t *testing.T) {
+	decoder := journal.NewDecoder("s1")
+	var events []domain.SessionEvent
+	for _, frame := range frames(t,
+		[2]string{"controller", promptWithBadMeta},
+		[2]string{"agent", usageWithBadMeta},
+		[2]string{"agent", `{"id":1,"error":{"code":-32603,"message":"boom"}}`},
+	) {
+		for _, event := range decoder.Decode(frame) {
+			if event.Kind != domain.EventDecodeError {
+				events = append(events, event)
+			}
+		}
+	}
+	if len(events) != 3 {
+		t.Fatalf("got %+v, want a prompt, a usage and a turn end", events)
+	}
+	if prompt := events[0]; prompt.Kind != domain.EventPrompt || prompt.Text != "hi" || prompt.Turn != "" {
+		t.Errorf("prompt = %+v, want text %q and no turn", prompt, "hi")
+	}
+	if usage := events[1].Usage; events[1].Kind != domain.EventUsage || usage == nil || usage.Tokens != 100 || usage.Model != "" {
+		t.Errorf("usage = %+v, want 100 tokens and no model", events[1])
+	}
+	if end := events[2].End; events[2].Kind != domain.EventTurnEnd || end == nil || end.StopReason != domain.StopFailed {
+		t.Errorf("end = %+v, want a failed turn end", events[2])
 	}
 }
 
