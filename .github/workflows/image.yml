@@ -11,7 +11,7 @@ on:
       - pkg/**
       - go.mod
       - go.sum
-      - containers/p7/Dockerfile
+      - containers/p7/**
       - scripts/build-image
       - .dockerignore
       - .github/workflows/image.yml

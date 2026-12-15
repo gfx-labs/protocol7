@@ -20,8 +20,17 @@ version and the digest selects the exact bytes. Use the top-level image index
 digest from `docker buildx imagetools inspect image:tag`, not a digest listed
 under `Manifests`. This lets the builder select the manifest for its platform.
 When refreshing a base, verify that the index includes `linux/amd64`, which
-the publishing workflows build. Update the shared Go base in both Dockerfiles
-together. These pins are build inputs and are not rewritten by `PinFiles`.
+the publishing workflows build. Both Dockerfiles build from the same Go base,
+and the `go` CI job fails when their `FROM golang:` references differ. These
+pins are build inputs and are not rewritten by `PinFiles`.
+
+## Workflow action pins
+
+Each `uses:` in `.github/workflows` names a full commit followed by a
+`# vX.Y.Z` comment for the release it came from. To move to another release,
+resolve its commit with `gh api repos/<owner>/<action>/commits/<tag> --jq .sha`
+and replace both the commit and the comment in every workflow that uses the
+action.
 
 ## Current cluster endpoint
 

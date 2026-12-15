@@ -56,6 +56,13 @@ jobs:
       - run: go vet ./...
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      # The worker and Temporal images build from one Go base, so both
+      # Dockerfiles must name the same pinned golang reference.
+      - name: shared Go base
+        run: |
+          bases=$(grep -h '^FROM golang:' containers/*/Dockerfile | awk '{print $2}' | sort -u)
+          echo "$bases"
+          test "$(printf '%s\n' "$bases" | grep -c .)" -eq 1
       - name: tests
         run: |
           go test -json -race ./... > test.json || rc=$?
