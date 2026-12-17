@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/gfx-labs/protocol7/pkg/domain"
+	"github.com/gfx-labs/protocol7/pkg/internal/util"
 )
 
 const (
@@ -80,12 +81,8 @@ func (m *Manager) save(rec record) error {
 		return fmt.Errorf("encode record of session %s: %w", rec.ID, err)
 	}
 	path := filepath.Join(m.sessionDir(rec.ID), recordFile)
-	temporary := path + ".tmp"
-	if err := os.WriteFile(temporary, append(content, '\n'), 0o600); err != nil {
-		return fmt.Errorf("write record of session %s: %w", rec.ID, err)
-	}
-	if err := os.Rename(temporary, path); err != nil {
-		return fmt.Errorf("replace record of session %s: %w", rec.ID, err)
+	if err := util.AtomicWrite(path, append(content, '\n'), 0o600); err != nil {
+		return fmt.Errorf("save record of session %s: %w", rec.ID, err)
 	}
 	return nil
 }

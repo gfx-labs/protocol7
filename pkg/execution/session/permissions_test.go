@@ -11,20 +11,16 @@ import (
 	"github.com/gfx-labs/protocol7/pkg/execution/session"
 )
 
-// toolCaller is a ToolCaller that cannot send permission requests.
-type toolCaller struct{}
-
-func (toolCaller) CallTool(context.Context, string, string, domain.ToolCall) (domain.ToolResult, error) {
-	return domain.ToolResult{}, errors.New("no tools in this test")
-}
-
-// permissionCaller also decides permission requests, with decide, and keeps
-// what it was asked.
+// permissionCaller decides permission requests with decide and keeps what it
+// was asked.
 type permissionCaller struct {
-	toolCaller
 	decide func(domain.PermissionRequest) (domain.PermissionDecision, error)
 	asked  []domain.PermissionRequest
 	owners []string
+}
+
+func (*permissionCaller) CallTool(context.Context, string, string, domain.ToolCall) (domain.ToolResult, error) {
+	return domain.ToolResult{}, errors.New("no tools in this test")
 }
 
 func (p *permissionCaller) CallPermission(_ context.Context, owner, _ string, request domain.PermissionRequest) (domain.PermissionDecision, error) {
@@ -92,7 +88,6 @@ func TestPermissionRequestsAreDecidedByTheOwnerAndDeniedWhenItCannotBeAsked(t *t
 		{name: "owner cannot be reached", caller: decide(true, errors.New("no such workflow")), request: owned, command: "ls", want: "permission reject"},
 		{name: "denied and no reject option", caller: decide(false, nil), request: owned, command: "allow-only", want: "permission cancelled"},
 		{name: "no tool caller on the manager", caller: nil, request: owned, command: "ls", want: "permission reject"},
-		{name: "a caller that cannot ask permissions", caller: toolCaller{}, request: owned, command: "ls", want: "permission reject"},
 		{name: "no owner", caller: decide(true, nil), request: domain.SessionRequest{Permissions: true}, command: "ls", want: "permission reject"},
 		{name: "permissions not asked for", caller: decide(false, nil), request: domain.SessionRequest{Owner: "workflow"}, command: "rm", want: "permission allow"},
 		{name: "permissions not asked for, no caller", caller: nil, request: domain.SessionRequest{}, command: "rm", want: "permission allow"},

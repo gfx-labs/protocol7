@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"context"
 	"log/slog"
+	"net"
+	"net/http"
 	"time"
 
 	"go.temporal.io/sdk/client"
@@ -12,6 +15,7 @@ import (
 	"github.com/gfx-labs/protocol7/pkg/execution/session"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/coreworker"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/kubernetes"
+	"github.com/gfx-labs/protocol7/pkg/transport/egress"
 	"github.com/gfx-labs/protocol7/pkg/transport/stream"
 )
 
@@ -129,3 +133,47 @@ var podsModule = fx.Module("pods",
 		))
 	}),
 )
+
+// pdpClient holds the process's SPIFFE egress to PDP, opened on application
+// start and closed on stop.
+type pdpClient struct {
+	egress *egress.Egress
+}
+
+// DialGateway implements build.Gateway once the application has started.
+func (p *pdpClient) DialGateway(ctx context.Context) (net.Conn, error) {
+	return p.egress.DialGateway(ctx)
+}
+
+// Client returns an HTTP client that sends requests through PDP with the
+// process's SPIFFE identity. Call after the application has started.
+func (p *pdpClient) Client(timeout time.Duration) *http.Client {
+	return p.egress.Client(timeout)
+}
+
+// pdpModule opens an egress.Egress from an egress.Config on start and closes
+// it on stop.
+var pdpModule = fx.Module("pdp",
+	fx.Provide(newPDPClient),
+)
+
+func newPDPClient(lifecycle fx.Lifecycle, config egress.Config) *pdpClient {
+	pdp := &pdpClient{}
+	lifecycle.Append(fx.Hook{
+		OnStart: func(ctx context.Context) error {
+			e, err := egress.New(ctx, config)
+			if err != nil {
+				return err
+			}
+			pdp.egress = e
+			return nil
+		},
+		OnStop: func(context.Context) error {
+			if pdp.egress == nil {
+				return nil
+			}
+			return pdp.egress.Close()
+		},
+	})
+	return pdp
+}

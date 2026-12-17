@@ -12,28 +12,16 @@ import (
 	"github.com/gfx-labs/protocol7/pkg/domain"
 )
 
-// Permissions decides the agent's permission requests. A value passed to
-// Connect as the Tools that also implements it is asked about every request
-// of the session. Without it, every request is allowed.
-type Permissions interface {
-	// Decide returns the answer to one request. callID is the same when the
-	// shim sends the same request again to a later connection, so a caller
-	// can decide it once. The request's session is filled in by the caller.
-	// An error is treated as a denial.
-	Decide(ctx context.Context, callID string, request domain.PermissionRequest) (domain.PermissionDecision, error)
-}
-
-// RequestPermission answers the agent's permission request. With a
-// Permissions, it is the decision of the session's owner, and a request that
-// cannot be decided is denied. Without one the request is allowed: what a
-// session may do is then set by its environment, not by a prompt to a person
-// who is not there.
+// RequestPermission answers the agent's permission request. With Tools.Decide
+// set, it asks the session's owner, and a request that cannot be decided is
+// denied. Without one the request is allowed: what a session may do is then set
+// by its environment, not by a prompt to a person who is not there.
 func (a agentRequests) RequestPermission(ctx context.Context, request acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
-	if a.permissions == nil {
+	if a.tools.Decide == nil {
 		return chooseOption(request, true), nil
 	}
 	call := permissionRequest(request)
-	decision, err := a.permissions.Decide(ctx, permissionCallID(a.shimPid, request), call)
+	decision, err := a.tools.Decide(ctx, permissionCallID(a.shimPid, request), call)
 	if err != nil {
 		decision = domain.PermissionDecision{Allow: false, Reason: err.Error()}
 	}

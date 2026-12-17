@@ -299,20 +299,8 @@ func limitWorkflow(ctx workflow.Context, state limitState) error {
 		selector.Select(ctx)
 		// Take what else arrived, so that one pass grants in the order of
 		// priority and not of arrival.
-		for {
-			var request limitRequest
-			if !requests.ReceiveAsync(&request) {
-				break
-			}
-			handle(request)
-		}
-		for {
-			var lease string
-			if !releases.ReceiveAsync(&lease) {
-				break
-			}
-			release(lease)
-		}
+		drain(requests, handle)
+		drain(releases, release)
 
 		if reconcile {
 			state.reconcile(ctx)
@@ -322,6 +310,17 @@ func limitWorkflow(ctx workflow.Context, state limitState) error {
 		if handled >= limitMessagesPerRun || workflow.GetInfo(ctx).GetContinueAsNewSuggested() {
 			return workflow.NewContinueAsNewError(ctx, limitWorkflow, state)
 		}
+	}
+}
+
+// drain takes every value already buffered on c and passes it to handle.
+func drain[T any](c workflow.ReceiveChannel, handle func(T)) {
+	for {
+		var value T
+		if !c.ReceiveAsync(&value) {
+			return
+		}
+		handle(value)
 	}
 }
 

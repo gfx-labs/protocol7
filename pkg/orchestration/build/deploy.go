@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 
@@ -243,16 +244,16 @@ func DeployOnPush(ctx workflow.Context, request DeployRequest) (DeployResult, er
 }
 
 // RegisterOn registers the pin and merge activities under the contract's names.
-func (a *PullActivities) RegisterOn(worker Register) {
-	worker.RegisterActivity(ActivityBranchHead, a.BranchHead)
-	worker.RegisterActivity(ActivityPinBranch, a.PinBranch)
-	worker.RegisterActivity(ActivityPinMergeEnabled, a.PinMergeEnabled)
-	worker.RegisterActivity(ActivityMergePinPull, a.MergePinPull)
-	worker.RegisterActivity(ActivityClassifyPush, a.ClassifyPush)
-	worker.RegisterActivity(ActivityPlanPin, a.PlanPin)
-	worker.RegisterActivity(ActivityEnsurePinBranch, a.EnsurePinBranch)
-	worker.RegisterActivity(ActivityOpenPinPull, a.OpenPinPull)
-	worker.RegisterActivity(ActivityCommentPinPull, a.CommentPinPull)
+func (a *PullActivities) RegisterOn(w Register) {
+	w.RegisterActivityWithOptions(a.BranchHead, activity.RegisterOptions{Name: ActivityBranchHead})
+	w.RegisterActivityWithOptions(a.PinBranch, activity.RegisterOptions{Name: ActivityPinBranch})
+	w.RegisterActivityWithOptions(a.PinMergeEnabled, activity.RegisterOptions{Name: ActivityPinMergeEnabled})
+	w.RegisterActivityWithOptions(a.MergePinPull, activity.RegisterOptions{Name: ActivityMergePinPull})
+	w.RegisterActivityWithOptions(a.ClassifyPush, activity.RegisterOptions{Name: ActivityClassifyPush})
+	w.RegisterActivityWithOptions(a.PlanPin, activity.RegisterOptions{Name: ActivityPlanPin})
+	w.RegisterActivityWithOptions(a.EnsurePinBranch, activity.RegisterOptions{Name: ActivityEnsurePinBranch})
+	w.RegisterActivityWithOptions(a.OpenPinPull, activity.RegisterOptions{Name: ActivityOpenPinPull})
+	w.RegisterActivityWithOptions(a.CommentPinPull, activity.RegisterOptions{Name: ActivityCommentPinPull})
 }
 
 // ClassifyPush says whether a pushed commit is a pin rewrite of its parent. A

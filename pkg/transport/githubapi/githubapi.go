@@ -15,9 +15,10 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"go.temporal.io/sdk/temporal"
+
+	"github.com/gfx-labs/protocol7/pkg/internal/util"
 )
 
 // ErrorRefused is the error type of a request that GitHub or an activity's own
@@ -176,13 +177,8 @@ func (c *Client) Tail(ctx context.Context, path string, lines, width int) (tail 
 	}
 	for i, line := range all {
 		line = strings.TrimRight(line, "\r")
-		if len(line) > width {
-			// Cut on a character boundary.
-			cut := width
-			for cut > 0 && !utf8.RuneStart(line[cut]) {
-				cut--
-			}
-			line = line[:cut] + "..."
+		if truncated, ok := util.TruncateUTF8(line, width); ok {
+			line = truncated + "..."
 		}
 		all[i] = line
 	}

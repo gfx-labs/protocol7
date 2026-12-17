@@ -167,6 +167,29 @@ func sessionRequest(ctx workflow.Context, spec SessionSpec) (domain.SessionReque
 	return request, nil
 }
 
+// openActivityOptions builds the ActivityOptions for ActivityOpenSession from
+// spec. When inPod is true, ScheduleToStartTimeout bounds waiting for the pod
+// worker to poll.
+func openActivityOptions(spec SessionSpec, taskQueue string, inPod bool) workflow.ActivityOptions {
+	timeout := spec.OpenTimeout
+	if timeout <= 0 {
+		timeout = 15 * time.Minute
+	}
+	retry := spec.OpenRetry
+	if retry == nil {
+		retry = sessionRetry
+	}
+	options := workflow.ActivityOptions{
+		TaskQueue:           taskQueue,
+		StartToCloseTimeout: timeout,
+		RetryPolicy:         retry,
+	}
+	if inPod {
+		options.ScheduleToStartTimeout = podStartLimit
+	}
+	return options
+}
+
 func openSession(ctx workflow.Context, spec SessionSpec, taskQueue string) (*Session, error) {
 	request, err := sessionRequest(ctx, spec)
 	if err != nil {
@@ -178,19 +201,7 @@ func openSession(ctx workflow.Context, spec SessionSpec, taskQueue string) (*Ses
 		return nil, fmt.Errorf("open session: %w", err)
 	}
 
-	timeout := spec.OpenTimeout
-	if timeout <= 0 {
-		timeout = 15 * time.Minute
-	}
-	retry := spec.OpenRetry
-	if retry == nil {
-		retry = sessionRetry
-	}
-	activityCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
-		TaskQueue:           taskQueue,
-		StartToCloseTimeout: timeout,
-		RetryPolicy:         retry,
-	})
+	options := openActivityOptions(spec, taskQueue, false)
 	var pod domain.PodHandle
 	if spec.Placement.Backend == domain.BackendKubernetes {
 		if spec.Pool != nil {
@@ -210,20 +221,15 @@ func openSession(ctx workflow.Context, spec SessionSpec, taskQueue string) (*Ses
 			// inside it, on the pod's own queue. The open waits on that queue
 			// while the pod is scheduled and its image is pulled.
 			podCtx := workflow.WithActivityOptions(ctx, podOptions)
-			podRequest := domain.PodRequest{Session: request.ID, Owner: request.Owner, OpenTimeout: timeout}
+			podRequest := domain.PodRequest{Session: request.ID, Owner: request.Owner, OpenTimeout: options.StartToCloseTimeout}
 			if err := workflow.ExecuteActivity(podCtx, domain.ActivityStartSessionPod, podRequest).Get(ctx, &pod); err != nil {
 				return nil, fmt.Errorf("open session %s: start its pod: %w", request.ID, err)
 			}
 		}
-		activityCtx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
-			TaskQueue:              pod.TaskQueue,
-			ScheduleToStartTimeout: podStartLimit,
-			StartToCloseTimeout:    timeout,
-			RetryPolicy:            retry,
-		})
+		options = openActivityOptions(spec, pod.TaskQueue, true)
 	}
 	var handle domain.SessionHandle
-	if err := workflow.ExecuteActivity(activityCtx, domain.ActivityOpenSession, request).Get(ctx, &handle); err != nil {
+	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, options), domain.ActivityOpenSession, request).Get(ctx, &handle); err != nil {
 		if pod.Name != "" {
 			// A session that could not open leaves no pod behind, and no
 			// place in its pool.
@@ -270,18 +276,7 @@ func (s *Session) Reopen(ctx workflow.Context, spec SessionSpec) error {
 		return err
 	}
 	request.ID = s.ID
-	timeout := spec.OpenTimeout
-	if timeout <= 0 {
-		timeout = 15 * time.Minute
-	}
-	retry := spec.OpenRetry
-	if retry == nil {
-		retry = sessionRetry
-	}
-	options := workflow.ActivityOptions{TaskQueue: s.TaskQueue, StartToCloseTimeout: timeout, RetryPolicy: retry}
-	if s.Pod != "" {
-		options.ScheduleToStartTimeout = podStartLimit
-	}
+	options := openActivityOptions(spec, s.TaskQueue, s.Pod != "")
 	var handle domain.SessionHandle
 	if err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, options), domain.ActivityOpenSession, request).Get(ctx, &handle); err != nil {
 		return fmt.Errorf("open session %s again: %w", s.ID, err)

@@ -28,6 +28,7 @@ import (
 	"github.com/gfx-labs/protocol7/pkg/p7"
 	"github.com/gfx-labs/protocol7/pkg/p7/p7fx"
 	"github.com/gfx-labs/protocol7/pkg/support/config"
+	"github.com/gfx-labs/protocol7/pkg/transport/egress"
 )
 
 // harnessFlags say how the agent harness is started.
@@ -79,6 +80,31 @@ func (f temporalFlags) config() p7fx.TemporalConfig {
 	}
 }
 
+func (f temporalFlags) configWithSPIFFESocket(fallbackSocket string) p7fx.TemporalConfig {
+	cfg := f.config()
+	if cfg.SPIFFE.Socket == "" {
+		cfg.SPIFFE.Socket = fallbackSocket
+	}
+	return cfg
+}
+
+// pdpFlags say how a command reaches PDP with its own SPIFFE identity.
+type pdpFlags struct {
+	SPIFFESocket string `name:"spiffe-socket" default:"unix:///spiffe-workload-api/spire-agent.sock" help:"SPIFFE Workload API socket."`
+	Gateway      string `name:"pdp-gateway" required:"" help:"PDP's SPIFFE listener, host:port."`
+	GatewayID    string `name:"pdp-gateway-id" required:"" help:"PDP's SPIFFE ID."`
+	CAFile       string `name:"pdp-ca-file" help:"PEM file of PDP's interception root."`
+}
+
+func (f pdpFlags) config() egress.Config {
+	return egress.Config{
+		WorkloadAPI: f.SPIFFESocket,
+		Gateway:     f.Gateway,
+		GatewayID:   f.GatewayID,
+		CAFile:      f.CAFile,
+	}
+}
+
 // hostName is the name of this machine: named if it is set, else the
 // hostname.
 func hostName(named string) (string, error) {
@@ -106,6 +132,10 @@ func defaultStateDir() (string, error) {
 // stopTimeout bounds stopping a command's components. The core worker alone
 // waits up to ten seconds for running activities to detach from their turns.
 const stopTimeout = 45 * time.Second
+
+// pdpStartTimeout bounds starting a command that waits on the SPIFFE Workload
+// API for its first SVID (egress.New waits up to a minute).
+const pdpStartTimeout = 90 * time.Second
 
 // snapshotStopTimeout is it for a core worker that writes snapshots when it
 // stops. The pod's terminationGracePeriodSeconds, or the init system, ends

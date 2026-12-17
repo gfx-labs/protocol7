@@ -16,6 +16,7 @@ import (
 
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
+	"go.temporal.io/sdk/worker"
 )
 
 // Source reads a repository at a commit through PDP. The builder's
@@ -79,16 +80,14 @@ type Activities struct {
 }
 
 // Register is what a worker offers to register activities by name.
-type Register interface {
-	RegisterActivity(name string, function any)
-}
+type Register = worker.ActivityRegistry
 
 // RegisterOn registers the activities under the contract's names.
-func (a *Activities) RegisterOn(worker Register) {
-	worker.RegisterActivity(ActivityResolveInputs, a.ResolveInputs)
-	worker.RegisterActivity(ActivityFindByInputs, a.FindByInputs)
-	worker.RegisterActivity(ActivityTag, a.Tag)
-	worker.RegisterActivity(ActivitySolve, a.Solve)
+func (a *Activities) RegisterOn(w Register) {
+	w.RegisterActivityWithOptions(a.ResolveInputs, activity.RegisterOptions{Name: ActivityResolveInputs})
+	w.RegisterActivityWithOptions(a.FindByInputs, activity.RegisterOptions{Name: ActivityFindByInputs})
+	w.RegisterActivityWithOptions(a.Tag, activity.RegisterOptions{Name: ActivityTag})
+	w.RegisterActivityWithOptions(a.Solve, activity.RegisterOptions{Name: ActivitySolve})
 }
 
 func (a *Activities) allowed(repository, pkg string) error {
