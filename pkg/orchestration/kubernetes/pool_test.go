@@ -2,18 +2,10 @@ package kubernetes_test
 
 import (
 	"context"
-	"encoding/json"
-	"io"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,142 +20,43 @@ import (
 	"github.com/gfx-labs/protocol7/pkg/support/temporaltest"
 )
 
-// poolAPI is the part of the pod API that pools use: create, read, list by
-// label and delete.
-type poolAPI struct {
-	mu      sync.Mutex
-	pods    map[string]map[string]any
-	created int
-	// gate, when set, holds the creation of a pod until it is closed.
-	gate atomic.Pointer[chan struct{}]
-}
+const poolPodTemplate = `{"metadata":{"labels":{"app":"p7-session","p7.gfx-labs.io/session":"stale"}},"spec":{"subdomain":"p7-session","containers":[{"name":"forward"},
+	{"name":"session","image":"img","resources":{"requests":{"cpu":"250m"}},"env":[{"name":"P7_SESSION","value":"stale"},{"name":"KEEP","value":"1"}]}]}}`
 
-func (a *poolAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if gate := a.gate.Load(); gate != nil && r.Method == http.MethodPost {
-		<-*gate
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	prefix := "/api/v1/namespaces/p7/pods"
-	fail := func(code int) {
-		w.WriteHeader(code)
-		_, _ = w.Write([]byte(`{"message":"no"}`))
-	}
-	name := strings.TrimPrefix(r.URL.Path, prefix+"/")
-	switch {
-	case r.Method == http.MethodPost && r.URL.Path == prefix:
-		var pod map[string]any
-		body, _ := io.ReadAll(r.Body)
-		_ = json.Unmarshal(body, &pod)
-		metadata := pod["metadata"].(map[string]any)
-		podName := metadata["name"].(string)
-		if _, exists := a.pods[podName]; exists {
-			fail(http.StatusConflict)
-			return
-		}
-		a.created++
-		metadata["uid"] = "uid-" + strconv.Itoa(a.created)
-		metadata["creationTimestamp"] = time.Now().UTC().Format(time.RFC3339)
-		a.pods[podName] = pod
-		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{}`))
-	case r.Method == http.MethodGet && r.URL.Path == prefix:
-		key, value, _ := strings.Cut(r.URL.Query().Get("labelSelector"), "=")
-		var items []any
-		for _, pod := range a.pods {
-			if pod["metadata"].(map[string]any)["labels"].(map[string]any)[key] == value {
-				items = append(items, pod)
-			}
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
-	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, prefix+"/"):
-		pod, ok := a.pods[name]
-		if !ok {
-			fail(http.StatusNotFound)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(pod)
-	case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, prefix+"/"):
-		if _, ok := a.pods[name]; !ok {
-			fail(http.StatusNotFound)
-			return
-		}
-		delete(a.pods, name)
-		_, _ = w.Write([]byte(`{}`))
-	default:
-		http.Error(w, "unexpected "+r.Method+" "+r.URL.Path, http.StatusNotImplemented)
-	}
-}
-
-func (a *poolAPI) names() []string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	var names []string
-	for name := range a.pods {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	return names
-}
-
-func (a *poolAPI) pod(name string) map[string]any {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.pods[name]
-}
-
-func (a *poolAPI) remove(name string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	delete(a.pods, name)
-}
-
-const (
-	poolA = "0123456789abcdef"
-	poolB = "fedcba9876543210"
-)
-
-// poolRig is a Temporal development server, the backend's worker over a pod
-// API stand-in, and a driver that asks the pool as a workflow that opens a
-// session would.
+// poolRig wires the shared Temporal development server, the backend's worker
+// over a pod API stand-in, and a per-test driver that asks the pool as a
+// workflow that opens a session would.
 type poolRig struct {
-	t        *testing.T
-	api      *poolAPI
-	temporal client.Client
-	closed   chan string
-	mu       sync.Mutex
-	closes   []string
+	t           *testing.T
+	api         *fakeKubeAPI
+	temporal    client.Client
+	driverQueue string
+	pools       []string
+	workflows   []string
 }
 
 func startPoolRig(t *testing.T) *poolRig {
 	t.Helper()
-	server := temporaltest.Start(t)
-	rig := &poolRig{t: t, api: &poolAPI{pods: map[string]map[string]any{}}, temporal: server.Client()}
-	apiServer := httptest.NewServer(rig.api)
-	t.Cleanup(apiServer.Close)
-	dir := t.TempDir()
-	token, template := filepath.Join(dir, "token"), filepath.Join(dir, "pod.json")
-	if err := os.WriteFile(token, []byte("tok"), 0o600); err != nil {
-		t.Fatal(err)
+	temporalClient := temporaltest.Shared(t).Client()
+	api := newFakeKubeAPI()
+	apiServer := api.start(t)
+	rig := &poolRig{
+		t:           t,
+		api:         api,
+		temporal:    temporalClient,
+		driverQueue: uniqueID("driver"),
 	}
-	podTemplate := `{"metadata":{"labels":{"app":"p7-session","p7.gfx-labs.io/session":"stale"}},"spec":{"subdomain":"p7-session","containers":[{"name":"forward"},
-		{"name":"session","image":"img","resources":{"requests":{"cpu":"250m"}},"env":[{"name":"P7_SESSION","value":"stale"},{"name":"KEEP","value":"1"}]}]}}`
-	if err := os.WriteFile(template, []byte(podTemplate), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	pods, err := kubernetes.New(kubernetes.Config{
-		Namespace: "p7", TemplateFile: template, SessionContainer: "session", APIServer: apiServer.URL, TokenFile: token,
-	}, slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Cleanup order (LIFO): terminateAll -> driver.Stop -> backend.Stop -> terminatePools -> apiServer.Close.
+	t.Cleanup(rig.terminatePools)
+
+	pods := newTestPods(t, apiServer.URL, poolPodTemplate, kubernetes.Config{}, slog.New(slog.DiscardHandler))
 	backend := kubernetes.NewWorker(rig.temporal, pods)
 	if err := backend.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(backend.Stop)
 
-	driver := worker.New(rig.temporal, "driver", worker.Options{})
+	driver := worker.New(rig.temporal, rig.driverQueue, worker.Options{})
 	driver.RegisterWorkflowWithOptions(placeDriver, workflow.RegisterOptions{Name: "place"})
 	driver.RegisterWorkflowWithOptions(releaseDriver, workflow.RegisterOptions{Name: "release"})
 	driver.RegisterWorkflowWithOptions(waitingOwner, workflow.RegisterOptions{Name: "owner"})
@@ -171,7 +64,37 @@ func startPoolRig(t *testing.T) *poolRig {
 		t.Fatal(err)
 	}
 	t.Cleanup(driver.Stop)
+	t.Cleanup(rig.terminateAll)
 	return rig
+}
+
+func (r *poolRig) pool(tag string) string {
+	name := uniquePool(tag)
+	r.pools = append(r.pools, name)
+	return name
+}
+
+func (r *poolRig) startOwner(prefix string) string {
+	r.t.Helper()
+	id := uniqueID(prefix)
+	if _, err := r.temporal.ExecuteWorkflow(r.t.Context(), client.StartWorkflowOptions{ID: id, TaskQueue: r.driverQueue}, "owner"); err != nil {
+		r.t.Fatal(err)
+	}
+	r.workflows = append(r.workflows, id)
+	return id
+}
+
+func (r *poolRig) terminateAll() {
+	for _, id := range r.workflows {
+		terminateWorkflow(r.temporal, id)
+	}
+	r.terminatePools()
+}
+
+func (r *poolRig) terminatePools() {
+	for _, pool := range r.pools {
+		terminateWorkflow(r.temporal, domain.PoolWorkflowID(pool))
+	}
 }
 
 // placeDriver does what a workflow that opens a session does: it asks the
@@ -193,11 +116,13 @@ func releaseDriver(ctx workflow.Context, request domain.ReleaseRequest) error {
 // place starts a placement and returns its run.
 func (r *poolRig) place(pool domain.PoolSpec, session, owner string) client.WorkflowRun {
 	r.t.Helper()
-	run, err := r.temporal.ExecuteWorkflow(r.t.Context(), client.StartWorkflowOptions{ID: "place-" + session + "-" + strconv.FormatInt(time.Now().UnixNano(), 36), TaskQueue: "driver"},
-		"place", domain.PlaceRequest{Pool: pool, Session: session, Owner: owner, Attempt: "attempt-" + session + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)})
+	id := uniqueID("place-" + session)
+	run, err := r.temporal.ExecuteWorkflow(r.t.Context(), client.StartWorkflowOptions{ID: id, TaskQueue: r.driverQueue},
+		"place", domain.PlaceRequest{Pool: pool, Session: session, Owner: owner, Attempt: uniqueID("attempt-" + session)})
 	if err != nil {
 		r.t.Fatal(err)
 	}
+	r.workflows = append(r.workflows, id)
 	return run
 }
 
@@ -215,7 +140,7 @@ func (r *poolRig) placed(pool domain.PoolSpec, session string) domain.PoolPlacem
 
 func (r *poolRig) release(pool domain.PoolSpec, session string) {
 	r.t.Helper()
-	run, err := r.temporal.ExecuteWorkflow(r.t.Context(), client.StartWorkflowOptions{ID: "release-" + session + "-" + strconv.FormatInt(time.Now().UnixNano(), 36), TaskQueue: "driver"},
+	run, err := r.temporal.ExecuteWorkflow(r.t.Context(), client.StartWorkflowOptions{ID: uniqueID("release-" + session), TaskQueue: r.driverQueue},
 		"release", domain.ReleaseRequest{Pool: pool, Session: session})
 	if err != nil {
 		r.t.Fatal(err)
@@ -252,7 +177,9 @@ func (r *poolRig) podCount(pool string) int {
 // waits until a session is released, and the pod of a worker is the pool's:
 // labelled with the pool and not a session, serving the queue of its slot.
 func TestAPoolScalesUpPlacesAndQueues(t *testing.T) {
+	defer kubernetes.SetPoolWaiting(200*time.Millisecond, time.Minute)()
 	rig := startPoolRig(t)
+	poolA := rig.pool("a")
 	spec := domain.PoolSpec{Name: poolA, MaxWorkers: 3, SessionsPerWorker: 3, IdleTimeout: time.Minute, Pod: domain.PodSpec{Image: "other", Limits: map[string]string{"memory": "2Gi"}, Env: map[string]string{"KEEP": "2"}}}
 	perSlot := map[int][]string{}
 	for index := 1; index <= 9; index++ {
@@ -347,7 +274,9 @@ func TestAPoolScalesUpPlacesAndQueues(t *testing.T) {
 // When the pool holds nothing its workflow ends, and the next session starts
 // it again.
 func TestAnEmptyWorkerIsRemovedAfterTheIdleTimeout(t *testing.T) {
+	defer kubernetes.SetPoolWaiting(200*time.Millisecond, time.Minute)()
 	rig := startPoolRig(t)
+	poolA := rig.pool("a")
 	spec := domain.PoolSpec{Name: poolA, MaxWorkers: 2, SessionsPerWorker: 2, IdleTimeout: 2 * time.Second}
 	slots := map[string]int{}
 	for _, session := range []string{"a", "b", "c"} {
@@ -384,7 +313,9 @@ func TestAnEmptyWorkerIsRemovedAfterTheIdleTimeout(t *testing.T) {
 func TestSessionsOfADeletedWorkerArePlacedAgain(t *testing.T) {
 	restore := kubernetes.SetPoolTimings(0, time.Hour, time.Hour)
 	defer restore()
+	defer kubernetes.SetPoolWaiting(200*time.Millisecond, time.Minute)()
 	rig := startPoolRig(t)
+	poolA := rig.pool("a")
 	spec := domain.PoolSpec{Name: poolA, MaxWorkers: 2, SessionsPerWorker: 2, IdleTimeout: time.Minute}
 	first, second := rig.placed(spec, "s1"), rig.placed(spec, "s2")
 	third := rig.placed(spec, "s3")
@@ -417,7 +348,9 @@ func TestSessionsOfADeletedWorkerArePlacedAgain(t *testing.T) {
 // Pools with other names have workers of their own, with their own labels and
 // queues.
 func TestPoolsDoNotShareWorkers(t *testing.T) {
+	defer kubernetes.SetPoolWaiting(200*time.Millisecond, time.Minute)()
 	rig := startPoolRig(t)
+	poolA, poolB := rig.pool("a"), rig.pool("b")
 	a := domain.PoolSpec{Name: poolA, MaxWorkers: 2, SessionsPerWorker: 3, IdleTimeout: time.Minute}
 	b := domain.PoolSpec{Name: poolB, MaxWorkers: 2, SessionsPerWorker: 3, IdleTimeout: time.Minute}
 	x, y := rig.placed(a, "x"), rig.placed(b, "y")
@@ -438,6 +371,7 @@ func TestASessionWhoseOwnerIsGoneIsReleased(t *testing.T) {
 	// that is gone, as they would: a caller whose owner is gone does not ask.
 	defer kubernetes.SetPoolWaiting(50*time.Millisecond, time.Minute)()
 	rig := startPoolRig(t)
+	poolA := rig.pool("a")
 	spec := domain.PoolSpec{Name: poolA, MaxWorkers: 1, SessionsPerWorker: 2, IdleTimeout: time.Second}
 	// The worker's queue answers the close the pool sends.
 	closes := make(chan string, 4)
@@ -451,10 +385,9 @@ func TestASessionWhoseOwnerIsGoneIsReleased(t *testing.T) {
 	}
 	t.Cleanup(fake.Stop)
 	// "live" has an owner that runs, "gone" has one that never did.
-	if _, err := rig.temporal.ExecuteWorkflow(t.Context(), client.StartWorkflowOptions{ID: "owner-live", TaskQueue: "driver"}, "owner"); err != nil {
-		t.Fatal(err)
-	}
-	for session, owner := range map[string]string{"live": "owner-live", "gone": "owner-never-started"} {
+	ownerLive := rig.startOwner("owner-live")
+	ownerGone := uniqueID("owner-never-started")
+	for session, owner := range map[string]string{"live": ownerLive, "gone": ownerGone} {
 		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 		if err := rig.place(spec, session, owner).Get(ctx, nil); err != nil {
 			t.Fatal(err)
@@ -479,6 +412,7 @@ func TestASessionWhoseOwnerIsGoneIsReleased(t *testing.T) {
 // only with its own name.
 func TestAPoolSpecIsChecked(t *testing.T) {
 	rig := startPoolRig(t)
+	poolA := rig.pool("a")
 	for name, spec := range map[string]domain.PoolSpec{
 		"no workers":  {Name: poolA, MaxWorkers: 0, SessionsPerWorker: 1},
 		"too many":    {Name: poolA, MaxWorkers: domain.MaxPoolWorkers + 1, SessionsPerWorker: 1},
@@ -504,6 +438,7 @@ func TestASessionReleasedWhileAWorkerStartsIsNotPlaced(t *testing.T) {
 	// was cancelled does not.
 	defer kubernetes.SetPoolWaiting(time.Hour, time.Minute)()
 	rig := startPoolRig(t)
+	poolA := rig.pool("a")
 	spec := domain.PoolSpec{Name: poolA, MaxWorkers: 1, SessionsPerWorker: 1, IdleTimeout: time.Hour}
 	gate := make(chan struct{})
 	rig.api.gate.Store(&gate)
@@ -540,6 +475,7 @@ func TestASessionReleasedWhileAWorkerStartsIsNotPlaced(t *testing.T) {
 func TestManySessionsWaitInOrder(t *testing.T) {
 	defer kubernetes.SetPoolWaiting(300*time.Millisecond, time.Minute)()
 	rig := startPoolRig(t)
+	poolA := rig.pool("a")
 	spec := domain.PoolSpec{Name: poolA, MaxWorkers: 1, SessionsPerWorker: 1, IdleTimeout: time.Minute}
 	const waiters = 15
 	rig.placed(spec, "first")
@@ -585,6 +521,7 @@ func TestManySessionsWaitInOrder(t *testing.T) {
 func TestACallerThatStopsAskingLeavesTheQueue(t *testing.T) {
 	defer kubernetes.SetPoolWaiting(200*time.Millisecond, 2*time.Second)()
 	rig := startPoolRig(t)
+	poolA := rig.pool("a")
 	spec := domain.PoolSpec{Name: poolA, MaxWorkers: 1, SessionsPerWorker: 1, IdleTimeout: time.Minute}
 	rig.placed(spec, "first")
 	gone := rig.place(spec, "gone", "")

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gfx-labs/protocol7/pkg/domain"
+	"github.com/gfx-labs/protocol7/pkg/internal/util"
 )
 
 // MetaKey is the key protocol7 uses in the _meta of what it sends.
@@ -311,14 +312,6 @@ func compactJSON(raw json.RawMessage) string {
 
 // cut shortens text to at most limit bytes without splitting a character.
 func cut(text string, limit int) string {
-	if len(text) <= limit {
-		return text
-	}
-	end := limit
-	for end > 0 && !isRuneStart(text[end]) {
-		end--
-	}
-	return text[:end]
+	out, _ := util.TruncateUTF8(text, limit)
+	return out
 }
-
-func isRuneStart(b byte) bool { return b&0xC0 != 0x80 }

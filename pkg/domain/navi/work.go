@@ -175,6 +175,21 @@ const (
 	LearningRetired  LearningState = "retired"
 )
 
+// IsOpen says whether the state is an unsettled one: LearningOpen, or
+// LearningProposed from before the curator.
+func (s LearningState) IsOpen() bool { return s == LearningOpen || s == LearningProposed }
+
+// Readable says whether an app's chats read a learning in this state: the open
+// ones, the applied ones and the accepted ones from before the curator.
+func (s LearningState) Readable() bool {
+	return s.IsOpen() || s == LearningApplied || s == LearningAccepted
+}
+
+// Ended says whether the learning's workflow completes in this state.
+func (s LearningState) Ended() bool {
+	return s == LearningCovered || s == LearningRejected || s == LearningRetired
+}
+
 // LearningScopeKind says what a learning applies to.
 type LearningScopeKind string
 

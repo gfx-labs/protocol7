@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"cmp"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -8,11 +9,9 @@ import (
 	"strings"
 	"time"
 
-	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/sdk/converter"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
-	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/gfx-labs/protocol7/pkg/domain/navi"
 	"github.com/gfx-labs/protocol7/pkg/p7"
@@ -102,21 +101,10 @@ func ProjectRequestWorkflowID(id string) string { return navi.ProjectRequestWork
 // is started with. The status changes with the workflow, in the attribute an
 // escalation keeps its state in.
 func ProjectRequestSearchAttributes(request *ProjectRequest) temporal.SearchAttributes {
-	updates := []temporal.SearchAttributeUpdate{
-		AttributeKind.ValueSet(string(KindProjectRequest)),
-		AttributeParent.ValueSet(request.Chat),
-		AttributeEscalationState.ValueSet(navi.RequestOpen),
-	}
-	if request.StartedBy != nil {
-		updates = append(updates, AttributeStartedBy.ValueSet(request.StartedBy.Login))
-	}
-	if request.Issue != nil {
-		updates = append(updates, AttributeIssue.ValueSet(fmt.Sprintf("%s#%d", request.Issue.Repo, request.Issue.Number)))
-	}
-	if request.Project != "" {
-		updates = append(updates, AttributeProject.ValueSet(request.Project))
-	}
-	return temporal.NewSearchAttributes(updates...)
+	return askSearchAttributes(askMeta{
+		kind: KindProjectRequest, status: navi.RequestOpen, chat: request.Chat,
+		startedBy: request.StartedBy, issue: request.Issue, project: request.Project,
+	})
 }
 
 // ProjectRequestMemo is the memo a request workflow is started with: what the
@@ -219,38 +207,22 @@ func RequestedText(id, target string) string {
 	return fmt.Sprintf("Request %s is sent to the project %s, whose agent decides. End your turn now. The answer arrives in this chat as a message, and you go on from it. Do not poll or wait for it.", id, target)
 }
 
-// validateRequest refuses a request that lacks what the other project's agent
-// needs to judge it.
-func validateRequest(r *ProjectRequest) error {
-	for name, text := range map[string]string{"need": r.Need, "why": r.Why, "tried": r.Tried, "next": r.Next} {
-		if len(text) > RequestFieldLimit {
-			return fmt.Errorf("%s is longer than %d bytes", name, RequestFieldLimit)
-		}
-	}
-	if r.Need == "" || r.Why == "" {
-		return fmt.Errorf("a request says what is needed and why this chat cannot get it itself")
-	}
-	return nil
-}
-
 // raiseProjectRequest starts the request's workflow for the chat and returns
 // its ID. The request is a workflow of its own: it outlives a turn and a
 // continue-as-new of the chat, and tells the chat by signal.
 func raiseProjectRequest(ctx workflow.Context, state *State, request *ProjectRequest) (string, error) {
 	request.Target, request.Follows = strings.TrimSpace(request.Target), strings.TrimSpace(request.Follows)
-	request.Need, request.Why = strings.TrimSpace(request.Need), strings.TrimSpace(request.Why)
-	request.Tried, request.Next = strings.TrimSpace(request.Tried), strings.TrimSpace(request.Next)
 	if !slices.Contains(state.Request.RequestTargets, request.Target) {
 		return "", fmt.Errorf("this chat's project may not send requests to %q: the projects it may ask are %s", request.Target, strings.Join(state.Request.RequestTargets, ", "))
 	}
-	if err := validateRequest(request); err != nil {
+	if err := trimAndValidateAsk("a request", RequestFieldLimit, &request.Need, &request.Why, &request.Tried, &request.Next); err != nil {
 		return "", err
 	}
 	if state.Request.Handler || state.Request.ProjectRequest != nil {
 		return "", fmt.Errorf("a chat that answers a request does not send requests of its own: answer it, or decline it and say who to ask")
 	}
-	if state.Closing || openRequests(state) >= MaxOpenRequests || len(state.ProjectRequests) >= MaxRequests {
-		return "", fmt.Errorf("the chat is closing, or it has %d requests waiting or has sent %d", MaxOpenRequests, MaxRequests)
+	if err := checkAskQuota(state, openRequests(state), len(state.ProjectRequests), MaxOpenRequests, MaxRequests, "requests", "sent"); err != nil {
+		return "", err
 	}
 	if request.Follows != "" {
 		index := slices.IndexFunc(state.ProjectRequests, func(ref *ProjectRequestRef) bool { return ref.Id == request.Follows })
@@ -265,49 +237,19 @@ func raiseProjectRequest(ctx workflow.Context, state *State, request *ProjectReq
 	}
 	request.Id, request.Chat = id, state.Request.Id
 	request.Issue, request.Project, request.StartedBy = state.Request.Issue, state.Request.Project, state.Request.StartedBy
-	if request.Title == "" {
-		request.Title = oneLine(request.Need, 72)
-	}
-	childCtx := workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
-		WorkflowID: ProjectRequestWorkflowID(id), TaskQueue: TaskQueue,
-		// The request is not the chat's child in its lifetime: it keeps
-		// waiting when the chat continues as new. The chat cancels it when it
-		// ends.
-		ParentClosePolicy:        enumspb.PARENT_CLOSE_POLICY_ABANDON,
-		TypedSearchAttributes:    ProjectRequestSearchAttributes(request),
-		Memo:                     ProjectRequestMemo(request),
-		WorkflowExecutionTimeout: projectRequestExpiry,
-	})
-	future := workflow.ExecuteChildWorkflow(childCtx, ProjectRequestWorkflowName, &ProjectRequestState{Request: request})
-	if err := future.GetChildWorkflowExecution().Get(ctx, nil); err != nil {
+	request.Title = defaultTitle(request.Title, request.Need)
+	if err := startAskWorkflow(ctx, ProjectRequestWorkflowID(id), ProjectRequestWorkflowName,
+		ProjectRequestSearchAttributes(request), ProjectRequestMemo(request), projectRequestExpiry, &ProjectRequestState{Request: request}); err != nil {
 		return "", err
 	}
 	state.ProjectRequests = append(state.ProjectRequests, &ProjectRequestRef{Id: id, Title: request.Title, Target: request.Target, Status: navi.RequestOpen})
-	if state.Status == StatusIdle {
-		state.Status = StatusEscalated
-	}
+	refreshIdleStatus(state)
 	return id, nil
-}
-
-// withdrawRequests asks the requests that still wait to end, because the chat
-// does.
-func withdrawRequests(ctx workflow.Context, state *State) {
-	for _, ref := range state.ProjectRequests {
-		if navi.RequestWaiting(ref.Status) {
-			_ = workflow.RequestCancelExternalWorkflow(ctx, ProjectRequestWorkflowID(ref.Id), "").Get(ctx, nil)
-		}
-	}
 }
 
 // openRequests counts the requests of the chat that wait.
 func openRequests(state *State) int {
-	count := 0
-	for _, ref := range state.ProjectRequests {
-		if navi.RequestWaiting(ref.Status) {
-			count++
-		}
-	}
-	return count
+	return countBy(state.ProjectRequests, func(ref *ProjectRequestRef) bool { return navi.RequestWaiting(ref.Status) })
 }
 
 // takeProjectRequest applies what a request told the chat. An answer comes as
@@ -315,6 +257,9 @@ func openRequests(state *State) int {
 // it derives from another project's agent, which no person of this one vetted.
 // It returns the message to queue, if any.
 func takeProjectRequest(state *State, notice *ProjectRequestNotice) (*Message, bool) {
+	if notice == nil {
+		return nil, false
+	}
 	for _, ref := range state.ProjectRequests {
 		if ref.Id != notice.Id {
 			continue
@@ -325,7 +270,7 @@ func takeProjectRequest(state *State, notice *ProjectRequestNotice) (*Message, b
 			if ref.Status == navi.RequestOpen {
 				ref.Status = notice.Status
 			}
-			ref.TargetChat = cmpFirst(notice.TargetChat, ref.TargetChat)
+			ref.TargetChat = cmp.Or(notice.TargetChat, ref.TargetChat)
 			return nil, false
 		}
 		if reply.Seq <= ref.LastReply {
@@ -333,10 +278,8 @@ func takeProjectRequest(state *State, notice *ProjectRequestNotice) (*Message, b
 			return nil, false
 		}
 		ref.Status, ref.LastReply = notice.Status, reply.Seq
-		ref.TargetChat = cmpFirst(notice.TargetChat, ref.TargetChat)
-		if state.Status == StatusIdle || state.Status == StatusEscalated {
-			state.Status = idleStatus(state)
-		}
+		ref.TargetChat = cmp.Or(notice.TargetChat, ref.TargetChat)
+		refreshIdleStatus(state)
 		text, err := navi.ReplyMessageText(ref, reply)
 		if err != nil {
 			// The answer's own words stay out of a text that is not fenced.
@@ -345,13 +288,6 @@ func takeProjectRequest(state *State, notice *ProjectRequestNotice) (*Message, b
 		return &Message{Id: fmt.Sprintf("request-%s-%d", ref.Id, reply.Seq), Text: text, Restricted: true}, true
 	}
 	return nil, false
-}
-
-func cmpFirst(first, second string) string {
-	if first != "" {
-		return first
-	}
-	return second
 }
 
 // runProjectRequest is one request: a chat asked another project for
@@ -374,17 +310,13 @@ func runProjectRequest(ctx workflow.Context, state *ProjectRequestState) (*Proje
 	if err := workflow.SetQueryHandler(ctx, QueryProjectRequest, func() (*ProjectRequestState, error) { return state, nil }); err != nil {
 		return state, err
 	}
-	now := func(ctx workflow.Context) *timestamppb.Timestamp { return navi.Timestamp(workflow.Now(ctx)) }
-	if state.Status == "" {
-		state.Status, state.Raised, state.Changed = navi.RequestOpen, now(ctx), now(ctx)
-	}
+	initAskStatus(ctx, &state.Status, &state.Raised, &state.Changed, navi.RequestOpen)
 	chatID := WorkflowID(state.Request.Chat)
 	finished := func() bool { return !navi.RequestWaiting(state.Status) }
 	// move records the status, in the search attribute that navi lists by,
 	// and tells the chat. The chat having ended is no concern of the request.
 	move := func(ctx workflow.Context, status string, reply *ProjectReply) error {
-		state.Status, state.Changed = status, now(ctx)
-		if err := workflow.UpsertTypedSearchAttributes(ctx, AttributeEscalationState.ValueSet(status)); err != nil {
+		if err := upsertAskStatus(ctx, &state.Status, &state.Changed, status); err != nil {
 			return err
 		}
 		_ = workflow.SignalExternalWorkflow(ctx, chatID, "", SignalProjectRequest, &ProjectRequestNotice{
@@ -397,7 +329,7 @@ func runProjectRequest(ctx workflow.Context, state *ProjectRequestState) (*Proje
 		if state.Status != navi.RequestOpen {
 			return state, nil
 		}
-		state.TargetChat, state.DeliveredAt = delivery.TargetChat, now(ctx)
+		state.TargetChat, state.DeliveredAt = delivery.TargetChat, navi.Timestamp(workflow.Now(ctx))
 		return state, move(ctx, navi.RequestDelivered, nil)
 	}, workflow.UpdateHandlerOptions{Validator: func(_ workflow.Context, delivery *ProjectDelivery) error {
 		switch {
@@ -413,7 +345,7 @@ func runProjectRequest(ctx workflow.Context, state *ProjectRequestState) (*Proje
 
 	if err := workflow.SetUpdateHandlerWithOptions(ctx, UpdateProjectRequestReply, func(ctx workflow.Context, reply *ProjectReply) (*ProjectRequestState, error) {
 		reply.Text, reply.Reference = strings.TrimSpace(reply.Text), strings.TrimSpace(reply.Reference)
-		reply.Seq, reply.At = int32(len(state.Replies)+1), now(ctx)
+		reply.Seq, reply.At = int32(len(state.Replies)+1), navi.Timestamp(workflow.Now(ctx))
 		state.Replies = append(state.Replies, reply)
 		return state, move(ctx, reply.Outcome, reply)
 	}, workflow.UpdateHandlerOptions{Validator: func(_ workflow.Context, reply *ProjectReply) error {
@@ -447,22 +379,15 @@ func runProjectRequest(ctx workflow.Context, state *ProjectRequestState) (*Proje
 		}
 	})
 
-	if err := workflow.Await(ctx, finished); err != nil {
+	err := awaitAsk(ctx, finished, func(closeCtx workflow.Context) error {
 		// The chat ended, and with it the question.
-		if !finished() {
-			closeCtx, _ := workflow.NewDisconnectedContext(ctx)
-			state.Withdrawn = true
-			if err := move(closeCtx, navi.RequestWithdrawn, nil); err != nil {
-				return state, err
-			}
+		if finished() {
+			return nil
 		}
-		return state, nil
-	}
-	// The answer reaches the chat before the workflow ends.
-	if err := workflow.Await(ctx, func() bool { return workflow.AllHandlersFinished(ctx) }); err != nil {
-		return state, err
-	}
-	return state, nil
+		state.Withdrawn = true
+		return move(closeCtx, navi.RequestWithdrawn, nil)
+	}, nil)
+	return state, err
 }
 
 // giveUp declines a request that nobody answered, as navi, with the reason.

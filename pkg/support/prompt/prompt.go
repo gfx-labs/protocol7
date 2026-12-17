@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"text/template"
+
+	"github.com/gfx-labs/protocol7/pkg/internal/util"
 )
 
 // Vars is the data for {{.name}} placeholders and any other text/template
@@ -225,13 +227,9 @@ func Dedent(text string) string {
 
 // Truncate cuts s to n bytes on a rune boundary and marks the cut.
 func Truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
+	out, cut := util.TruncateUTF8(s, n)
+	if !cut {
+		return out
 	}
-	for n > 0 && !utf8Start(s[n]) {
-		n--
-	}
-	return s[:n] + "\n(cut)"
+	return out + "\n(cut)"
 }
-
-func utf8Start(c byte) bool { return c&0xC0 != 0x80 }

@@ -107,7 +107,6 @@ Placement in protocol7 follows its groups: `domain` for types, `orchestration` f
 | `pkg/orchestration/upgrade`, `pkg/orchestration/rollout` | the former `protocol7-selfdev/pkg/workflow/upgrade` and `protocol7-selfdev/pkg/workflow/rollout`, which moved here |
 | `pkg/transport/linear`, `githubapi`, `githubapp` | `protocol7-selfdev/pkg/integration/*` |
 | `pkg/execution/artifact`, `pkg/execution/design` | `protocol7-selfdev/pkg/workspace/*` |
-| `pkg/execution/kubeop` | the `Writer` and its request types |
 | `pkg/transport/cli` `p7-worker files` | the files command |
 
 These stay. They are libraries an app calls, not workflows it must run.

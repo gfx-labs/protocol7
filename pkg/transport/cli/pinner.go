@@ -2,21 +2,18 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
 	"time"
 
 	"go.temporal.io/sdk/client"
-	"go.temporal.io/sdk/log"
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
-	"golang.org/x/sync/errgroup"
+	"go.uber.org/fx"
 
 	"github.com/gfx-labs/protocol7/pkg/orchestration/build"
-	"github.com/gfx-labs/protocol7/pkg/p7"
-	"github.com/gfx-labs/protocol7/pkg/transport/egress"
+	"github.com/gfx-labs/protocol7/pkg/p7/p7fx"
 	"github.com/gfx-labs/protocol7/pkg/transport/githubapi"
 )
 
@@ -25,14 +22,9 @@ import (
 // image pipeline with pull request credentials, and it holds them as
 // placeholders that PDP swaps. It builds nothing and never reads zot.
 type pinnerCommand struct {
-	TemporalAddress   string `name:"temporal-address" required:"" help:"Temporal frontend, host:port."`
-	TemporalNamespace string `name:"temporal-namespace" required:"" help:"The tenant's Temporal namespace."`
-	TemporalServerID  string `name:"temporal-server-spiffe-id" env:"TEMPORAL_SERVER_SPIFFE_ID" help:"SPIFFE ID the Temporal frontend must present. Empty connects in plaintext."`
-	SPIFFESocket      string `name:"spiffe-socket" default:"unix:///spiffe-workload-api/spire-agent.sock" help:"SPIFFE Workload API socket."`
+	Temporal temporalFlags `embed:""`
+	PDP      pdpFlags      `embed:""`
 
-	PDPGateway        string `name:"pdp-gateway" required:"" help:"PDP's SPIFFE listener, host:port."`
-	PDPGatewayID      string `name:"pdp-gateway-id" required:"" help:"PDP's SPIFFE ID."`
-	PDPCAFile         string `name:"pdp-ca-file" help:"PEM file of PDP's interception root."`
 	GitHubPlaceholder string `name:"github-placeholder" required:"" help:"Placeholder of the binding that reads, branches, opens and comments on pull requests."`
 	MergePlaceholder  string `name:"github-merge-placeholder" help:"Placeholder of the binding that merges, when the other refuses merging. Empty merges with --github-placeholder."`
 
@@ -42,55 +34,71 @@ type pinnerCommand struct {
 	CIWorkflow string `name:"ci-workflow" required:"" help:"Workflow file, such as ci.yml, whose exact-head pull_request run must succeed before a pin pull request is merged."`
 }
 
+func (c *pinnerCommand) options() (fx.Option, error) {
+	if _, err := url.Parse("https://" + c.Registry); err != nil {
+		return nil, fmt.Errorf("pinner: registry %q: %w", c.Registry, err)
+	}
+	return fx.Options(
+		fx.StartTimeout(pdpStartTimeout),
+		fx.StopTimeout(stopTimeout),
+		fx.Supply(
+			c.Temporal.configWithSPIFFESocket(c.PDP.SPIFFESocket),
+			c.PDP.config(),
+			*c,
+		),
+		p7fx.TemporalClient,
+		pdpModule,
+		pinnerModule,
+	), nil
+}
+
 // Run starts the pin worker and blocks until ctx ends.
 func (c *pinnerCommand) Run(ctx context.Context, logger *slog.Logger) error {
-	if _, err := url.Parse("https://" + c.Registry); err != nil {
-		return fmt.Errorf("pinner: registry %q: %w", c.Registry, err)
-	}
-	pdp, err := egress.New(ctx, egress.Config{WorkloadAPI: c.SPIFFESocket, Gateway: c.PDPGateway, GatewayID: c.PDPGatewayID, CAFile: c.PDPCAFile})
+	options, err := c.options()
 	if err != nil {
 		return err
 	}
-	defer pdp.Close()
-	through := func(placeholder string) *githubapi.Client {
-		github := githubapi.NewThroughPDP(placeholder, "")
-		github.UseHTTP(pdp.Client(30 * time.Second))
-		return github
-	}
+	return p7fx.Run(ctx, logger, options)
+}
+
+var pinnerModule = fx.Module("pinner",
+	fx.Invoke(runPinner),
+)
+
+func runPinner(
+	lifecycle fx.Lifecycle, c pinnerCommand, temporalClient client.Client, pdp *pdpClient, logger *slog.Logger,
+) {
+	github := githubapi.NewThroughPDP(c.GitHubPlaceholder, "")
 	activities := &build.PullActivities{
-		GitHub:                through(c.GitHubPlaceholder),
+		GitHub:                github,
 		Registry:              c.Registry,
 		Repositories:          []string{c.Repository},
 		AutoMergeRepositories: []string{c.Repository},
 		CIWorkflow:            c.CIWorkflow,
 	}
+	var mergeGitHub *githubapi.Client
 	if c.MergePlaceholder != "" {
-		activities.MergeGitHub = through(c.MergePlaceholder)
+		mergeGitHub = githubapi.NewThroughPDP(c.MergePlaceholder, "")
+		activities.MergeGitHub = mergeGitHub
 	}
 
-	temporalClient, closeClient, err := p7.NewTemporalClient(client.Options{
-		HostPort: c.TemporalAddress, Namespace: c.TemporalNamespace, Logger: log.NewStructuredLogger(logger),
-	}, p7.TemporalSPIFFE{Socket: c.SPIFFESocket, ServerID: c.TemporalServerID})
-	if err != nil {
-		return err
-	}
-	defer closeClient()
 	w := worker.New(temporalClient, build.DeployTaskQueue, worker.Options{})
 	w.RegisterWorkflowWithOptions(build.DeployOnPush, workflow.RegisterOptions{Name: build.DeployWorkflowName})
-	activities.RegisterOn(registrar{w})
+	activities.RegisterOn(w)
 
-	group, ctx := errgroup.WithContext(ctx)
-	group.Go(func() error {
-		if err := w.Start(); err != nil {
-			return err
-		}
-		<-ctx.Done()
-		w.Stop()
-		return nil
-	})
-	logger.Info("pinner started", "repository", c.Repository, "queue", build.DeployTaskQueue, "merge binding", c.MergePlaceholder != "")
-	if err := group.Wait(); err != nil && !errors.Is(err, context.Canceled) {
-		return err
-	}
-	return nil
+	lifecycle.Append(fx.StartStopHook(
+		func() error {
+			httpClient := pdp.Client(30 * time.Second)
+			github.UseHTTP(httpClient)
+			if mergeGitHub != nil {
+				mergeGitHub.UseHTTP(httpClient)
+			}
+			if err := w.Start(); err != nil {
+				return err
+			}
+			logger.Info("pinner started", "repository", c.Repository, "queue", build.DeployTaskQueue, "merge binding", c.MergePlaceholder != "")
+			return nil
+		},
+		w.Stop,
+	))
 }

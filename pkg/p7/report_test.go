@@ -13,6 +13,7 @@ import (
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/gfx-labs/protocol7/pkg/internal/acptest"
 	"github.com/gfx-labs/protocol7/pkg/p7"
 )
 
@@ -22,7 +23,7 @@ import (
 const reportAgentEnv = "P7_TEST_REPORT_AGENT"
 
 type reportAgent struct {
-	*toolAgent
+	acptest.Stub
 	scenario string
 	turns    int
 }
@@ -81,17 +82,11 @@ func (a *reportAgent) Prompt(ctx context.Context, request acp.PromptRequest) (ac
 		if err := json.Unmarshal([]byte(arguments), &decoded); err != nil {
 			return acp.PromptResponse{}, err
 		}
-		if _, err := a.mcp(ctx, "tools/call", map[string]any{"name": p7.ReportTool, "arguments": decoded}); err != nil {
+		if _, err := a.CallMCP(ctx, "tools/call", map[string]any{"name": p7.ReportTool, "arguments": decoded}); err != nil {
 			return acp.PromptResponse{}, err
 		}
 	}
-	err := a.connection.SessionUpdate(ctx, acp.SessionNotification{
-		SessionId: request.SessionId,
-		Update: acp.SessionUpdate{AgentMessageChunk: &acp.SessionUpdateAgentMessageChunk{
-			Content: acp.ContentBlock{Text: &acp.ContentBlockText{Type: "text", Text: reply}},
-		}},
-	})
-	return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, err
+	return a.Reply(ctx, request.SessionId, reply)
 }
 
 type verdict struct {
@@ -150,7 +145,7 @@ func reportWorkflow(ctx workflow.Context, host, prompt, shape string) (reportOut
 // for one repair turn when the first turn gave no valid report, and then
 // fails with a *ReportError.
 func TestPromptTyped(t *testing.T) {
-	temporalClient := startStack(t, reportAgentEnv, func(w *p7.Worker) { w.RegisterWorkflow("report", reportWorkflow) })
+	stack := startStack(t, reportAgentEnv, func(w *p7.Worker) { w.RegisterWorkflow("report", reportWorkflow) })
 
 	good := verdict{Verdict: "approve", Issues: []string{"a", "b"}}
 	for _, test := range []struct {
@@ -171,8 +166,8 @@ func TestPromptTyped(t *testing.T) {
 		t.Run(test.scenario, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
-			run, err := temporalClient.ExecuteWorkflow(ctx, client.StartWorkflowOptions{TaskQueue: "consumer"},
-				"report", "test", "scenario "+test.scenario, test.shape)
+			run, err := stack.client.ExecuteWorkflow(ctx, client.StartWorkflowOptions{TaskQueue: stack.queue},
+				"report", stack.host, "scenario "+test.scenario, test.shape)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -182,7 +177,7 @@ func TestPromptTyped(t *testing.T) {
 			}
 			if test.scenario == "ok" {
 				// The workflow lists the session it opened and closed in its memo.
-				description, err := temporalClient.DescribeWorkflowExecution(ctx, run.GetID(), "")
+				description, err := stack.client.DescribeWorkflowExecution(ctx, run.GetID(), "")
 				if err != nil {
 					t.Fatal(err)
 				}

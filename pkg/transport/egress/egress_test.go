@@ -15,7 +15,6 @@ import (
 	"math/big"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sync"
@@ -27,6 +26,7 @@ import (
 	"github.com/spiffe/go-spiffe/v2/spiffetls/tlsconfig"
 	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
 
+	"github.com/gfx-labs/protocol7/pkg/internal/spiffetls/spiffetest"
 	"github.com/gfx-labs/protocol7/pkg/transport/egress"
 )
 
@@ -44,7 +44,7 @@ func TestRequestsGoThroughTheGatewayAsTheWorkload(t *testing.T) {
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
 	t.Setenv("https_proxy", "http://127.0.0.1:1")
 	trustDomain := spiffeid.RequireTrustDomainFromString("example.org")
-	authority := newAuthority(t, trustDomain)
+	authority := spiffetest.New(t, trustDomain)
 	workloadID := spiffeid.RequireFromPath(trustDomain, "/ns/app/sa/navi")
 	gatewayID := spiffeid.RequireFromPath(trustDomain, "/ns/app/sa/pdp")
 	interception := newInterceptionCA(t)
@@ -54,8 +54,8 @@ func TestRequestsGoThroughTheGatewayAsTheWorkload(t *testing.T) {
 	}
 
 	t.Run("https goes through CONNECT with the workload's identity", func(t *testing.T) {
-		gateway := startGateway(t, authority.issue(t, gatewayID), authority.bundle, interception)
-		e, err := egress.NewFromSource(authority.issue(t, workloadID), authority.bundle, egress.Config{Gateway: gateway.address, GatewayID: gatewayID.String(), CAFile: caFile})
+		gateway := startGateway(t, authority.Issue(t, gatewayID), authority.Bundle, interception)
+		e, err := egress.NewFromSource(authority.Issue(t, workloadID), authority.Bundle, egress.Config{Gateway: gateway.address, GatewayID: gatewayID.String(), CAFile: caFile})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -77,8 +77,8 @@ func TestRequestsGoThroughTheGatewayAsTheWorkload(t *testing.T) {
 	})
 
 	t.Run("plain http goes to the gateway as an absolute URL", func(t *testing.T) {
-		gateway := startGateway(t, authority.issue(t, gatewayID), authority.bundle, interception)
-		e, err := egress.NewFromSource(authority.issue(t, workloadID), authority.bundle, egress.Config{Gateway: gateway.address, GatewayID: gatewayID.String()})
+		gateway := startGateway(t, authority.Issue(t, gatewayID), authority.Bundle, interception)
+		e, err := egress.NewFromSource(authority.Issue(t, workloadID), authority.Bundle, egress.Config{Gateway: gateway.address, GatewayID: gatewayID.String()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -94,9 +94,9 @@ func TestRequestsGoThroughTheGatewayAsTheWorkload(t *testing.T) {
 	})
 
 	t.Run("a host whose certificate the interception CA did not sign is refused", func(t *testing.T) {
-		gateway := startGateway(t, authority.issue(t, gatewayID), authority.bundle, interception)
+		gateway := startGateway(t, authority.Issue(t, gatewayID), authority.Bundle, interception)
 		// No CAFile: the interception root is not trusted.
-		e, err := egress.NewFromSource(authority.issue(t, workloadID), authority.bundle, egress.Config{Gateway: gateway.address, GatewayID: gatewayID.String()})
+		e, err := egress.NewFromSource(authority.Issue(t, workloadID), authority.Bundle, egress.Config{Gateway: gateway.address, GatewayID: gatewayID.String()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -106,8 +106,8 @@ func TestRequestsGoThroughTheGatewayAsTheWorkload(t *testing.T) {
 	})
 
 	t.Run("a gateway that offers only TLS 1.2 is refused", func(t *testing.T) {
-		gateway := startGateway(t, authority.issue(t, gatewayID), authority.bundle, interception, tls.VersionTLS12)
-		e, err := egress.NewFromSource(authority.issue(t, workloadID), authority.bundle, egress.Config{Gateway: gateway.address, GatewayID: gatewayID.String(), CAFile: caFile})
+		gateway := startGateway(t, authority.Issue(t, gatewayID), authority.Bundle, interception, tls.VersionTLS12)
+		e, err := egress.NewFromSource(authority.Issue(t, workloadID), authority.Bundle, egress.Config{Gateway: gateway.address, GatewayID: gatewayID.String(), CAFile: caFile})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -120,8 +120,8 @@ func TestRequestsGoThroughTheGatewayAsTheWorkload(t *testing.T) {
 	})
 
 	t.Run("a gateway with another SPIFFE ID gets no request", func(t *testing.T) {
-		gateway := startGateway(t, authority.issue(t, spiffeid.RequireFromPath(trustDomain, "/other")), authority.bundle, interception)
-		e, err := egress.NewFromSource(authority.issue(t, workloadID), authority.bundle, egress.Config{Gateway: gateway.address, GatewayID: gatewayID.String(), CAFile: caFile})
+		gateway := startGateway(t, authority.Issue(t, spiffeid.RequireFromPath(trustDomain, "/other")), authority.Bundle, interception)
+		e, err := egress.NewFromSource(authority.Issue(t, workloadID), authority.Bundle, egress.Config{Gateway: gateway.address, GatewayID: gatewayID.String(), CAFile: caFile})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -136,8 +136,8 @@ func TestRequestsGoThroughTheGatewayAsTheWorkload(t *testing.T) {
 
 func TestConfigIsChecked(t *testing.T) {
 	trustDomain := spiffeid.RequireTrustDomainFromString("example.org")
-	authority := newAuthority(t, trustDomain)
-	svid := authority.issue(t, spiffeid.RequireFromPath(trustDomain, "/w"))
+	authority := spiffetest.New(t, trustDomain)
+	svid := authority.Issue(t, spiffeid.RequireFromPath(trustDomain, "/w"))
 	empty := filepath.Join(t.TempDir(), "empty.pem")
 	if err := os.WriteFile(empty, []byte("nothing"), 0o600); err != nil {
 		t.Fatal(err)
@@ -150,7 +150,7 @@ func TestConfigIsChecked(t *testing.T) {
 		"missing CA":  {Gateway: "pdp:8443", GatewayID: "spiffe://example.org/pdp", CAFile: filepath.Join(t.TempDir(), "none")},
 		"CA no certs": {Gateway: "pdp:8443", GatewayID: "spiffe://example.org/pdp", CAFile: empty},
 	} {
-		if _, err := egress.NewFromSource(svid, authority.bundle, config); err == nil {
+		if _, err := egress.NewFromSource(svid, authority.Bundle, config); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
@@ -237,70 +237,6 @@ func startGateway(t *testing.T, svid *x509svid.SVID, bundle *x509bundle.Bundle, 
 	return g
 }
 
-type authority struct {
-	certificate *x509.Certificate
-	key         crypto.Signer
-	bundle      *x509bundle.Bundle
-}
-
-func newAuthority(t *testing.T, trustDomain spiffeid.TrustDomain) *authority {
-	t.Helper()
-	certificate, key := newCA(t, &x509.Certificate{Subject: pkix.Name{CommonName: "test CA"}, URIs: []*url.URL{trustDomain.ID().URL()}})
-	return &authority{certificate: certificate, key: key, bundle: x509bundle.FromX509Authorities(trustDomain, []*x509.Certificate{certificate})}
-}
-
-func newCA(t *testing.T, template *x509.Certificate) (*x509.Certificate, crypto.Signer) {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	template.SerialNumber = big.NewInt(1)
-	template.NotBefore = time.Now().Add(-time.Minute)
-	template.NotAfter = time.Now().Add(time.Hour)
-	template.IsCA = true
-	template.BasicConstraintsValid = true
-	template.KeyUsage = x509.KeyUsageCertSign | x509.KeyUsageCRLSign
-	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	certificate, err := x509.ParseCertificate(der)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return certificate, key
-}
-
-func (a *authority) issue(t *testing.T, id spiffeid.ID) *x509svid.SVID {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	serial, _ := rand.Int(rand.Reader, big.NewInt(1<<62))
-	der, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{
-		SerialNumber: serial,
-		URIs:         []*url.URL{id.URL()},
-		NotBefore:    time.Now().Add(-time.Minute),
-		NotAfter:     time.Now().Add(time.Hour),
-		KeyUsage:     x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
-	}, a.certificate, key.Public(), a.key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	svid, err := x509svid.ParseRaw(der, keyDER)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return svid
-}
-
 type interceptionCA struct {
 	certificate *x509.Certificate
 	key         crypto.Signer
@@ -309,7 +245,27 @@ type interceptionCA struct {
 
 func newInterceptionCA(t *testing.T) *interceptionCA {
 	t.Helper()
-	certificate, key := newCA(t, &x509.Certificate{Subject: pkix.Name{CommonName: "interception CA"}})
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "interception CA"},
+		NotBefore:             time.Now().Add(-time.Minute),
+		NotAfter:              time.Now().Add(time.Hour),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certificate, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return &interceptionCA{certificate: certificate, key: key, pem: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate.Raw})}
 }
 

@@ -22,6 +22,8 @@ import (
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+
+	"github.com/gfx-labs/protocol7/pkg/internal/util"
 )
 
 // Config says where snapshots are kept. The zero value keeps none.
@@ -123,8 +125,9 @@ type Store struct {
 	client *minio.Client
 	log    *slog.Logger
 
-	mu    sync.Mutex
-	locks map[string]*sync.Mutex
+	locks util.KeyedMutex
+
+	mu sync.Mutex
 	// last is the fingerprint of the tree that each session's snapshot
 	// was written from, or restored into.
 	last map[string]string
@@ -156,7 +159,7 @@ func New(config Config, logger *slog.Logger) (*Store, error) {
 		logger = slog.New(slog.DiscardHandler)
 	}
 	config.Prefix = strings.Trim(config.Prefix, "/")
-	return &Store{config: config, client: client, log: logger, locks: map[string]*sync.Mutex{}, last: map[string]string{}}, nil
+	return &Store{config: config, client: client, log: logger, last: map[string]string{}}, nil
 }
 
 // chainProvider is the AWS credential chain, read again every few minutes.
@@ -192,19 +195,6 @@ func (s *Store) key(session string) string {
 }
 
 func (s *Store) tempKey(session string) string { return s.key(session) + ".tmp" }
-
-// lock serializes the operations on one session.
-func (s *Store) lock(session string) func() {
-	s.mu.Lock()
-	l := s.locks[session]
-	if l == nil {
-		l = &sync.Mutex{}
-		s.locks[session] = l
-	}
-	s.mu.Unlock()
-	l.Lock()
-	return l.Unlock
-}
 
 func (s *Store) setLast(session, fingerprint string) {
 	s.mu.Lock()
@@ -244,7 +234,7 @@ type Result struct {
 // snapshot that was there. exclude is added to the configuration's list.
 func (s *Store) Save(ctx context.Context, session, root string, exclude ...string) (Result, error) {
 	var result Result
-	defer s.lock(session)()
+	defer s.locks.Lock(session)()
 	t, err := walk(root, append(append([]string(nil), s.config.Exclude...), exclude...))
 	if err != nil {
 		return result, fmt.Errorf("snapshot of session %s: %w", session, err)
@@ -319,7 +309,7 @@ func (s *Store) copy(ctx context.Context, from, to string, size int64, fingerpri
 // the directory renamed to dest, so that a snapshot that is cut or damaged
 // leaves what was in dest. prepare may be nil.
 func (s *Store) Restore(ctx context.Context, session, dest string, prepare func(dir string) error) (bool, error) {
-	defer s.lock(session)()
+	defer s.locks.Lock(session)()
 	info, err := s.client.StatObject(ctx, s.config.Bucket, s.key(session), minio.StatObjectOptions{})
 	if notFound(err) {
 		return false, nil
@@ -369,7 +359,7 @@ func (s *Store) Restore(ctx context.Context, session, dest string, prepare func(
 // Delete removes the snapshot of session, and any upload that was left
 // unfinished. A snapshot that is not there is not an error.
 func (s *Store) Delete(ctx context.Context, session string) error {
-	defer s.lock(session)()
+	defer s.locks.Lock(session)()
 	var failures []error
 	for _, key := range []string{s.key(session), s.tempKey(session)} {
 		if err := s.client.RemoveObject(ctx, s.config.Bucket, key, minio.RemoveObjectOptions{}); err != nil && !notFound(err) {

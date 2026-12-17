@@ -34,23 +34,28 @@ func holdWorkflow(ctx workflow.Context, host, limit string, priority int) error 
 // A session over the limit waits and opens when another closes, and the
 // waiter of the highest priority goes first.
 func TestASessionOverTheLimitWaitsForAPlace(t *testing.T) {
-	temporalClient := startStackWith(t, agentEnv, p7.WorkerConfig{
+	stack := startStackWith(t, agentEnv, p7.WorkerConfig{
 		Limits: p7.LimitConfig{Capacity: map[string]int{"model:*": 2}, Reconcile: time.Second},
 	}, func(w *p7.Worker) { w.RegisterWorkflow("hold", holdWorkflow) })
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 
-	const limit = "model:test"
+	limit := uniqueID("model:test")
+	t.Cleanup(func() {
+		_ = stack.client.TerminateWorkflow(context.Background(), "p7.limit/"+limit, "", "test done")
+	})
+	prefix := uniqueID("limit")
+	wfID := func(name string) string { return prefix + "-" + name }
 	start := func(name string, priority int) client.WorkflowRun {
-		run, err := temporalClient.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: name, TaskQueue: "consumer"},
-			"hold", "test", limit, priority)
+		run, err := stack.client.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: wfID(name), TaskQueue: stack.queue},
+			"hold", stack.host, limit, priority)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return run
 	}
 	opened := func(name string) bool {
-		value, err := temporalClient.QueryWorkflow(ctx, name, "", "opened")
+		value, err := stack.client.QueryWorkflow(ctx, wfID(name), "", "opened")
 		if err != nil {
 			return false
 		}
@@ -67,13 +72,13 @@ func TestASessionOverTheLimitWaitsForAPlace(t *testing.T) {
 	}
 	waiting := func(want int) func() bool {
 		return func() bool {
-			status, err := p7.QueryLimit(ctx, temporalClient, limit)
+			status, err := p7.QueryLimit(ctx, stack.client, limit)
 			return err == nil && len(status.Waiters) == want
 		}
 	}
 	finish := func(run client.WorkflowRun) {
 		t.Helper()
-		if err := temporalClient.SignalWorkflow(ctx, run.GetID(), "", "finish", nil); err != nil {
+		if err := stack.client.SignalWorkflow(ctx, run.GetID(), "", "finish", nil); err != nil {
 			t.Fatal(err)
 		}
 		if err := run.Get(ctx, nil); err != nil {
@@ -98,7 +103,7 @@ func TestASessionOverTheLimitWaitsForAPlace(t *testing.T) {
 	if opened("third") {
 		t.Error("the lower priority waiter opened before the higher one")
 	}
-	status, err := p7.QueryLimit(ctx, temporalClient, limit)
+	status, err := p7.QueryLimit(ctx, stack.client, limit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +116,7 @@ func TestASessionOverTheLimitWaitsForAPlace(t *testing.T) {
 	finish(fourth)
 	finish(third)
 	waitFor("every place to be free", func() bool {
-		status, err := p7.QueryLimit(ctx, temporalClient, limit)
+		status, err := p7.QueryLimit(ctx, stack.client, limit)
 		return err == nil && len(status.Holders) == 0 && len(status.Waiters) == 0
 	})
 
@@ -123,7 +128,7 @@ func TestASessionOverTheLimitWaitsForAPlace(t *testing.T) {
 	waitFor("the other session to open", func() bool { return opened("other") })
 	last := start("last", 0)
 	waitFor("the last session to wait", waiting(1))
-	if err := temporalClient.TerminateWorkflow(ctx, lost.GetID(), "", "the test ends it"); err != nil {
+	if err := stack.client.TerminateWorkflow(ctx, lost.GetID(), "", "the test ends it"); err != nil {
 		t.Fatal(err)
 	}
 	waitFor("the place of the ended workflow to be freed", func() bool { return opened("last") })
@@ -135,7 +140,7 @@ func TestASessionOverTheLimitWaitsForAPlace(t *testing.T) {
 	waitFor("two sessions to open", func() bool { return opened("one") && opened("two") })
 	cancelled := start("cancelled", 0)
 	waitFor("a session to wait", waiting(1))
-	if err := temporalClient.CancelWorkflow(ctx, cancelled.GetID(), ""); err != nil {
+	if err := stack.client.CancelWorkflow(ctx, cancelled.GetID(), ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := cancelled.Get(ctx, nil); err == nil {
@@ -147,8 +152,9 @@ func TestASessionOverTheLimitWaitsForAPlace(t *testing.T) {
 
 	// Exercise the same semaphore independently of a session, as a caller
 	// bounding model turns does. A cancelled lease context must still release.
+	turnLimit := uniqueID("model:turn")
 	w := func(ctx workflow.Context) error {
-		lease, err := p7.AcquireLimit(ctx, "model:test", 0)
+		lease, err := p7.AcquireLimit(ctx, turnLimit, 0)
 		if err != nil {
 			return err
 		}
@@ -158,24 +164,27 @@ func TestASessionOverTheLimitWaitsForAPlace(t *testing.T) {
 		lease.Release(cancelled)
 		return nil
 	}
-	temporalWorker := startStackWith(t, agentEnv, p7.WorkerConfig{
+	turnStack := startStackWith(t, agentEnv, p7.WorkerConfig{
 		Limits: p7.LimitConfig{Capacity: map[string]int{"model:*": 1}},
 	}, func(worker *p7.Worker) { worker.RegisterWorkflow("turn-limit", w) })
-	run, err := temporalWorker.ExecuteWorkflow(ctx, client.StartWorkflowOptions{TaskQueue: "consumer"}, "turn-limit")
+	t.Cleanup(func() {
+		_ = turnStack.client.TerminateWorkflow(context.Background(), "p7.limit/"+turnLimit, "", "test done")
+	})
+	run, err := turnStack.client.ExecuteWorkflow(ctx, client.StartWorkflowOptions{TaskQueue: turnStack.queue}, "turn-limit")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := run.Get(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
-	status, err = p7.QueryLimit(ctx, temporalWorker, "model:test")
+	status, err = p7.QueryLimit(ctx, turnStack.client, turnLimit)
 	if err != nil || len(status.Holders) != 0 || len(status.Waiters) != 0 {
 		t.Fatalf("per-turn lease not released: %+v, %v", status, err)
 	}
 
 	// A limit with no capacity in the configuration is an error and not a wait.
-	unconfigured, err := temporalClient.ExecuteWorkflow(ctx, client.StartWorkflowOptions{TaskQueue: "consumer"},
-		"hold", "test", "nothing", 0)
+	unconfigured, err := stack.client.ExecuteWorkflow(ctx, client.StartWorkflowOptions{TaskQueue: stack.queue},
+		"hold", stack.host, "nothing", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

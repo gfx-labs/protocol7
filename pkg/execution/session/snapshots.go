@@ -7,11 +7,11 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/gfx-labs/protocol7/pkg/execution/acpshim"
 	"github.com/gfx-labs/protocol7/pkg/execution/snapshot"
+	"github.com/gfx-labs/protocol7/pkg/internal/util"
 )
 
 // snapshotTimeout bounds one snapshot written after a turn.
@@ -41,22 +41,6 @@ func (m *Manager) harnessDir(id string) (string, error) {
 	return filepath.Abs(filepath.Join(m.sessionDir(id), harnessDirName))
 }
 
-// snapshotLock serializes writing a session's snapshot with deleting it.
-func (m *Manager) snapshotLock(id string) func() {
-	m.locksMu.Lock()
-	l := m.snapshotLocks[id]
-	if l == nil {
-		l = &sync.Mutex{}
-		if m.snapshotLocks == nil {
-			m.snapshotLocks = map[string]*sync.Mutex{}
-		}
-		m.snapshotLocks[id] = l
-	}
-	m.locksMu.Unlock()
-	l.Lock()
-	return l.Unlock
-}
-
 // snapshotExclude is what a snapshot leaves out of a session's directory,
 // besides the store's own list: what only a running shim has.
 func snapshotExclude() []string {
@@ -77,7 +61,7 @@ func (m *Manager) Snapshot(ctx context.Context, id string) error {
 	// Close deletes the snapshot under the same lock, after it marks the
 	// session closed, so a snapshot that is being written is deleted when
 	// it is done, and one that starts later sees the mark.
-	defer m.snapshotLock(id)()
+	defer m.snapshotLocks.Lock(id)()
 	rec, err := m.load(id)
 	if isMissing(err) || (err == nil && rec.Closed) {
 		return nil
@@ -110,33 +94,10 @@ func (m *Manager) snapshotAfter(ctx context.Context, id, after string, beat func
 	// The caller may be cancelled and the work is done all the same.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), snapshotTimeout)
 	defer cancel()
-	defer heartbeats(beat)()
+	defer util.StartHeartbeat(ctx, snapshotBeat, beat)()
 	if err := m.Snapshot(ctx, id); err != nil {
 		m.log.Warn("snapshot of the session failed, the previous one stays", "session", id, "after", after, "error", err)
 	}
-}
-
-// heartbeats calls beat every two seconds until the returned function is
-// called, which waits for the last call. A nil beat does nothing.
-func heartbeats(beat func()) (stop func()) {
-	if beat == nil {
-		return func() {}
-	}
-	done, stopped := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(stopped)
-		ticker := time.NewTicker(snapshotBeat)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ticker.C:
-				beat()
-			case <-done:
-				return
-			}
-		}
-	}()
-	return func() { close(done); <-stopped }
 }
 
 // SnapshotAll writes the snapshot of every session on this machine. A worker

@@ -2,15 +2,13 @@ package p7
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"time"
 
-	"github.com/spiffe/go-spiffe/v2/spiffeid"
-	"github.com/spiffe/go-spiffe/v2/spiffetls/tlsconfig"
-	"github.com/spiffe/go-spiffe/v2/workloadapi"
 	"go.temporal.io/sdk/client"
+
+	"github.com/gfx-labs/protocol7/pkg/internal/spiffetls"
 )
 
 // TemporalSPIFFE turns on mutual TLS to Temporal with X.509 SVIDs from the
@@ -48,30 +46,20 @@ func NewTemporalClient(options client.Options, spiffe TemporalSPIFFE) (temporalC
 		}
 		return temporalClient, func() error { temporalClient.Close(); return nil }, nil
 	}
-	serverID, err := spiffeid.FromString(spiffe.ServerID)
-	if err != nil {
-		return nil, nil, fmt.Errorf("Temporal server SPIFFE ID %q: %w", spiffe.ServerID, err)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), workloadAPITimeout)
 	defer cancel()
-	var sourceOptions []workloadapi.X509SourceOption
-	if spiffe.Socket != "" {
-		sourceOptions = append(sourceOptions, workloadapi.WithClientOptions(workloadapi.WithAddr(spiffe.Socket)))
-	}
-	source, err := workloadapi.NewX509Source(ctx, sourceOptions...)
+	tlsConfig, closeSource, err := spiffetls.ClientConfig(ctx, spiffe.Socket, spiffe.ServerID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("get an SVID from the SPIFFE Workload API: %w", err)
+		return nil, nil, fmt.Errorf("Temporal server SPIFFE: %w", err)
 	}
-	tlsConfig := tlsconfig.MTLSClientConfig(source, source, tlsconfig.AuthorizeID(serverID))
-	tlsConfig.MinVersion = tls.VersionTLS13
 	options.ConnectionOptions.TLS = tlsConfig
 	temporalClient, err = client.NewLazyClient(options)
 	if err != nil {
-		return nil, nil, errors.Join(err, source.Close())
+		return nil, nil, errors.Join(err, closeSource())
 	}
 	closeClient = func() error {
 		temporalClient.Close()
-		return source.Close()
+		return closeSource()
 	}
 	return temporalClient, closeClient, nil
 }

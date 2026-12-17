@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
+	"github.com/gfx-labs/protocol7/pkg/support/temporaltest"
 	"os"
 	"strings"
 	"testing"
@@ -16,6 +16,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/gfx-labs/protocol7/pkg/execution/acpshim"
+	"github.com/gfx-labs/protocol7/pkg/internal/acptest"
 	"github.com/gfx-labs/protocol7/pkg/p7"
 )
 
@@ -27,165 +28,57 @@ const agentEnv = "P7_TEST_TOOL_AGENT"
 func TestMain(m *testing.M) {
 	acpshim.MaybeChild()
 	if os.Getenv(agentEnv) != "" {
-		agent := &toolAgent{}
-		agent.connection = acp.NewAgentSideConnection(agent, os.Stdout, os.Stdin, slog.New(slog.DiscardHandler))
-		_ = agent.connection.Serve(context.Background())
+		acptest.ServeStdio(&toolAgent{})
 		os.Exit(0)
 	}
 	if os.Getenv(reportAgentEnv) != "" {
-		base := &toolAgent{}
-		agent := &reportAgent{toolAgent: base}
-		base.connection = acp.NewAgentSideConnection(agent, os.Stdout, os.Stdin, slog.New(slog.DiscardHandler))
-		_ = base.connection.Serve(context.Background())
+		acptest.ServeStdio(&reportAgent{})
 		os.Exit(0)
 	}
 	if os.Getenv(memoryAgentEnv) != "" {
-		base := &toolAgent{}
-		agent := &memoryAgent{toolAgent: base, store: storeRoot(os.Args)}
-		base.connection = acp.NewAgentSideConnection(agent, os.Stdout, os.Stdin, slog.New(slog.DiscardHandler))
-		_ = base.connection.Serve(context.Background())
+		acptest.ServeStdio(&memoryAgent{store: storeRoot(os.Args)})
 		os.Exit(0)
 	}
 	if len(os.Args) > 1 && os.Args[1] == "start" {
 		os.Exit(acpshim.Main(os.Args[1:], os.Stdout, os.Stderr))
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	temporaltest.StopShared()
+	os.Exit(code)
 }
 
 // toolAgent answers a prompt "<tool> <text>" by listing the tools of the
 // one MCP server its client offered, calling <tool> with {"text": <text>}
 // and replying with what it saw.
 type toolAgent struct {
-	connection *acp.AgentSideConnection
-	server     acp.UnstableMcpServerAcpId
-	calls      int
-}
-
-func (a *toolAgent) Initialize(context.Context, acp.InitializeRequest) (acp.InitializeResponse, error) {
-	return acp.InitializeResponse{
-		ProtocolVersion:   acp.ProtocolVersionNumber,
-		AgentCapabilities: acp.AgentCapabilities{LoadSession: true, McpCapabilities: acp.McpCapabilities{Acp: true}},
-	}, nil
-}
-
-func (a *toolAgent) NewSession(_ context.Context, request acp.NewSessionRequest) (acp.NewSessionResponse, error) {
-	for _, server := range request.McpServers {
-		if server.Acp != nil {
-			a.server = acp.UnstableMcpServerAcpId(server.Acp.ServerId)
-		}
-	}
-	return acp.NewSessionResponse{SessionId: "conversation"}, nil
-}
-
-func (a *toolAgent) LoadSession(context.Context, acp.LoadSessionRequest) (acp.LoadSessionResponse, error) {
-	return acp.LoadSessionResponse{}, nil
-}
-
-func (a *toolAgent) mcp(ctx context.Context, method string, params map[string]any) (string, error) {
-	a.calls++
-	response, err := a.connection.UnstableMessageMcp(ctx, acp.UnstableMessageMcpRequest{
-		ServerId: a.server, RequestId: acp.UnstableMcpRequestId(fmt.Sprint(a.calls)), Method: method, Params: params,
-	})
-	if err != nil {
-		return "", err
-	}
-	if response.Error != nil {
-		return "", fmt.Errorf("%s: %s", method, response.Error.Error.Message)
-	}
-	content, err := json.Marshal(response.Result.Result)
-	return string(content), err
+	acptest.Stub
 }
 
 func (a *toolAgent) Prompt(ctx context.Context, request acp.PromptRequest) (acp.PromptResponse, error) {
 	tool, text, _ := strings.Cut(strings.TrimSpace(request.Prompt[0].Text.Text), " ")
 	reply := "no tools were offered"
 	if tool == "permission" || tool == "permission-allow-only" {
-		reply, err := a.askPermission(ctx, request.SessionId, text, tool == "permission-allow-only")
+		selected, err := a.AskPermission(ctx, request.SessionId, text, tool == "permission-allow-only")
 		if err != nil {
 			return acp.PromptResponse{}, err
 		}
-		return a.reply(ctx, request.SessionId, reply)
+		if selected == "" {
+			return a.Reply(ctx, request.SessionId, "permission cancelled")
+		}
+		return a.Reply(ctx, request.SessionId, "permission selected "+selected)
 	}
-	if a.server != "" {
-		listed, err := a.mcp(ctx, "tools/list", nil)
+	if a.Server != "" {
+		listed, err := a.CallMCP(ctx, "tools/list", nil)
 		if err != nil {
 			return acp.PromptResponse{}, err
 		}
-		called, err := a.mcp(ctx, "tools/call", map[string]any{"name": tool, "arguments": map[string]any{"text": text}})
+		called, err := a.CallMCP(ctx, "tools/call", map[string]any{"name": tool, "arguments": map[string]any{"text": text}})
 		if err != nil {
 			return acp.PromptResponse{}, err
 		}
 		reply = "listed " + listed + " called " + called
 	}
-	return a.reply(ctx, request.SessionId, reply)
-}
-
-func (a *toolAgent) reply(ctx context.Context, id acp.SessionId, text string) (acp.PromptResponse, error) {
-	err := a.connection.SessionUpdate(ctx, acp.SessionNotification{
-		SessionId: id,
-		Update: acp.SessionUpdate{AgentMessageChunk: &acp.SessionUpdateAgentMessageChunk{
-			Content: acp.ContentBlock{Text: &acp.ContentBlockText{Type: "text", Text: text}},
-		}},
-	})
-	return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, err
-}
-
-// askPermission asks its client to allow running command, as an agent does
-// before a tool call it holds back, and says what the client chose.
-func (a *toolAgent) askPermission(ctx context.Context, id acp.SessionId, command string, allowOnly bool) (string, error) {
-	kind, title := acp.ToolKindExecute, command
-	options := []acp.PermissionOption{{OptionId: "allow", Name: "Allow", Kind: acp.PermissionOptionKindAllowOnce}}
-	if !allowOnly {
-		options = append(options, acp.PermissionOption{OptionId: "reject", Name: "Reject", Kind: acp.PermissionOptionKindRejectOnce})
-	}
-	response, err := a.connection.RequestPermission(ctx, acp.RequestPermissionRequest{
-		SessionId: id,
-		ToolCall:  acp.ToolCallUpdate{ToolCallId: "call-1", Kind: &kind, Title: &title, RawInput: map[string]any{"command": command}},
-		Options:   options,
-	})
-	if err != nil {
-		return "", err
-	}
-	if response.Outcome.Selected == nil {
-		return "permission cancelled", nil
-	}
-	return "permission selected " + string(response.Outcome.Selected.OptionId), nil
-}
-
-func (a *toolAgent) Cancel(context.Context, acp.CancelNotification) error { return nil }
-
-var errUnused = errors.New("the tool agent does not implement this")
-
-func (a *toolAgent) Authenticate(context.Context, acp.AuthenticateRequest) (acp.AuthenticateResponse, error) {
-	return acp.AuthenticateResponse{}, errUnused
-}
-
-func (a *toolAgent) Logout(context.Context, acp.LogoutRequest) (acp.LogoutResponse, error) {
-	return acp.LogoutResponse{}, errUnused
-}
-
-func (a *toolAgent) CloseSession(context.Context, acp.CloseSessionRequest) (acp.CloseSessionResponse, error) {
-	return acp.CloseSessionResponse{}, errUnused
-}
-
-func (a *toolAgent) DeleteSession(context.Context, acp.DeleteSessionRequest) (acp.DeleteSessionResponse, error) {
-	return acp.DeleteSessionResponse{}, errUnused
-}
-
-func (a *toolAgent) ListSessions(context.Context, acp.ListSessionsRequest) (acp.ListSessionsResponse, error) {
-	return acp.ListSessionsResponse{}, errUnused
-}
-
-func (a *toolAgent) ResumeSession(context.Context, acp.ResumeSessionRequest) (acp.ResumeSessionResponse, error) {
-	return acp.ResumeSessionResponse{}, errUnused
-}
-
-func (a *toolAgent) SetSessionConfigOption(context.Context, acp.SetSessionConfigOptionRequest) (acp.SetSessionConfigOptionResponse, error) {
-	return acp.SetSessionConfigOptionResponse{}, errUnused
-}
-
-func (a *toolAgent) SetSessionMode(context.Context, acp.SetSessionModeRequest) (acp.SetSessionModeResponse, error) {
-	return acp.SetSessionModeResponse{}, errUnused
+	return a.Reply(ctx, request.SessionId, reply)
 }
 
 // toolWorkflow opens a session with the tool "echo", sends it the prompt and
@@ -231,7 +124,7 @@ func toolWorkflow(ctx workflow.Context, host, prompt string) (string, error) {
 // did not offer is refused, and the agent reads the refusal as the tool's
 // error.
 func TestASessionCallsItsWorkflowsTools(t *testing.T) {
-	temporalClient := startStack(t, agentEnv, func(w *p7.Worker) { w.RegisterWorkflow("tools", toolWorkflow) })
+	stack := startStack(t, agentEnv, func(w *p7.Worker) { w.RegisterWorkflow("tools", toolWorkflow) })
 	ctx := t.Context()
 
 	for _, test := range []struct{ prompt, want string }{
@@ -246,7 +139,7 @@ func TestASessionCallsItsWorkflowsTools(t *testing.T) {
 		},
 	} {
 		runCtx, cancel := context.WithTimeout(ctx, time.Minute)
-		run, err := temporalClient.ExecuteWorkflow(runCtx, client.StartWorkflowOptions{TaskQueue: "consumer"}, "tools", "test", test.prompt)
+		run, err := stack.client.ExecuteWorkflow(runCtx, client.StartWorkflowOptions{TaskQueue: stack.queue}, "tools", stack.host, test.prompt)
 		if err != nil {
 			cancel()
 			t.Fatal(err)
@@ -339,7 +232,7 @@ func permissionWorkflow(ctx workflow.Context, host, mode, prompt string) (string
 // a reject chosen by the shim alone could also be the function's own refusal
 // of a wrong request.
 func TestAWorkflowDecidesItsSessionsPermissionRequests(t *testing.T) {
-	temporalClient := startStack(t, agentEnv, func(w *p7.Worker) { w.RegisterWorkflow("permissions", permissionWorkflow) })
+	stack := startStack(t, agentEnv, func(w *p7.Worker) { w.RegisterWorkflow("permissions", permissionWorkflow) })
 	for _, test := range []struct {
 		name, mode, prompt, want string
 	}{
@@ -354,7 +247,7 @@ func TestAWorkflowDecidesItsSessionsPermissionRequests(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
-			run, err := temporalClient.ExecuteWorkflow(ctx, client.StartWorkflowOptions{TaskQueue: "consumer"}, "permissions", "test", test.mode, test.prompt)
+			run, err := stack.client.ExecuteWorkflow(ctx, client.StartWorkflowOptions{TaskQueue: stack.queue}, "permissions", stack.host, test.mode, test.prompt)
 			if err != nil {
 				t.Fatal(err)
 			}

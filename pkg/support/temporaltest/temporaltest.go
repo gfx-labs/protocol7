@@ -71,10 +71,9 @@ func probe(path string, timeout time.Duration) error {
 	}
 }
 
-// Start starts a development server that stops when the test ends. When the
-// Temporal CLI is missing or cannot run it skips the test, or fails it when
-// RequireEnv is set. A server that is not ready in time fails the test.
-func Start(t testing.TB) *testsuite.DevServer {
+// start finds the CLI and starts a development server, skipping the test, or
+// failing it when RequireEnv is set, if the CLI is missing or cannot run.
+func start(t testing.TB) *testsuite.DevServer {
 	t.Helper()
 	path, err := find()
 	if err != nil {
@@ -91,6 +90,43 @@ func Start(t testing.TB) *testsuite.DevServer {
 	if err != nil {
 		t.Fatalf("start the temporal development server: %v", err)
 	}
+	return server
+}
+
+// Start starts a development server that stops when the test ends. When the
+// Temporal CLI is missing or cannot run it skips the test, or fails it when
+// RequireEnv is set. A server that is not ready in time fails the test.
+func Start(t testing.TB) *testsuite.DevServer {
+	t.Helper()
+	server := start(t)
 	t.Cleanup(func() { _ = server.Stop() })
 	return server
+}
+
+var (
+	shared   *testsuite.DevServer
+	sharedMu sync.Mutex
+)
+
+// Shared returns one development server for the whole test binary, started on
+// first use, for packages whose tests isolate themselves with unique IDs. A
+// package's TestMain calls StopShared after its tests run.
+func Shared(t testing.TB) *testsuite.DevServer {
+	t.Helper()
+	sharedMu.Lock()
+	defer sharedMu.Unlock()
+	if shared == nil {
+		shared = start(t)
+	}
+	return shared
+}
+
+// StopShared stops the server that Shared started, if any.
+func StopShared() {
+	sharedMu.Lock()
+	defer sharedMu.Unlock()
+	if shared != nil {
+		_ = shared.Stop()
+		shared = nil
+	}
 }

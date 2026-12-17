@@ -16,6 +16,7 @@ import (
 	"github.com/gfx-labs/protocol7/pkg/execution/acpshim"
 	"github.com/gfx-labs/protocol7/pkg/execution/journal"
 	"github.com/gfx-labs/protocol7/pkg/execution/snapshot"
+	"github.com/gfx-labs/protocol7/pkg/internal/util"
 )
 
 // Version is sent to the harness as the client version.
@@ -100,9 +101,8 @@ type Manager struct {
 	snapshots *snapshot.Store
 	// restoring serializes restores from a snapshot.
 	restoring sync.Mutex
-	// snapshotLocks has one lock for each session that was snapshotted.
-	locksMu       sync.Mutex
-	snapshotLocks map[string]*sync.Mutex
+	// snapshotLocks serializes writing a session's snapshot with deleting it.
+	snapshotLocks util.KeyedMutex
 }
 
 // NewManager returns a manager, creating its root directory.
@@ -224,7 +224,8 @@ func (m *Manager) ensure(ctx context.Context, rec *record) (client *acpshim.Clie
 		}
 	}
 
-	client, err = acpshim.Connect(ctx, dir, m.tools(*rec))
+	tools := m.tools(*rec)
+	client, err = acpshim.Connect(ctx, dir, tools)
 	if err != nil {
 		// A harness that exits at once can take its shim down before the
 		// connection is made.
@@ -249,7 +250,7 @@ func (m *Manager) ensure(ctx context.Context, rec *record) (client *acpshim.Clie
 	if err != nil {
 		return client, "", err
 	}
-	if m.offersTools(*rec) && !initialized.AgentCapabilities.McpCapabilities.Acp {
+	if len(tools.Specs) > 0 && !initialized.AgentCapabilities.McpCapabilities.Acp {
 		return client, "", fmt.Errorf("session %s has tools, and the harness does not take MCP servers over ACP (towa does from 0.4.0)", rec.ID)
 	}
 
@@ -324,7 +325,7 @@ func (m *Manager) RunTurn(ctx context.Context, request domain.TurnRequest, contr
 	if request.Turn != "" {
 		// A restore of a large snapshot takes longer than the activity's
 		// heartbeat timeout.
-		stop := heartbeats(control.Beat)
+		stop := util.StartHeartbeat(ctx, snapshotBeat, control.Beat)
 		_, err := m.Restore(ctx, request.Session)
 		stop()
 		if err != nil {
@@ -554,7 +555,7 @@ func (m *Manager) deleteSnapshot(ctx context.Context, id string) error {
 	if m.snapshots == nil {
 		return nil
 	}
-	defer m.snapshotLock(id)()
+	defer m.snapshotLocks.Lock(id)()
 	return m.snapshots.Delete(ctx, id)
 }
 

@@ -35,15 +35,14 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
 	"github.com/spiffe/go-spiffe/v2/bundle/x509bundle"
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
-	"github.com/spiffe/go-spiffe/v2/spiffetls/tlsconfig"
 	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
-	"github.com/spiffe/go-spiffe/v2/workloadapi"
+
+	"github.com/gfx-labs/protocol7/pkg/internal/spiffetls"
 )
 
 const (
@@ -85,12 +84,8 @@ type Egress struct {
 // New opens the Workload API source, waits for the workload's first SVID and
 // returns an Egress. Close it when done.
 func New(ctx context.Context, config Config) (*Egress, error) {
-	var options []workloadapi.X509SourceOption
-	if config.WorkloadAPI != "" {
-		if !strings.HasPrefix(config.WorkloadAPI, "unix://") {
-			return nil, errors.New("egress: the Workload API address must start with unix://")
-		}
-		options = append(options, workloadapi.WithClientOptions(workloadapi.WithAddr(config.WorkloadAPI)))
+	if config.WorkloadAPI != "" && !strings.HasPrefix(config.WorkloadAPI, "unix://") {
+		return nil, errors.New("egress: the Workload API address must start with unix://")
 	}
 	// Check the rest first, so that a mistake does not wait for an SVID.
 	if _, _, err := config.check(); err != nil {
@@ -98,9 +93,9 @@ func New(ctx context.Context, config Config) (*Egress, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, sourceTimeout)
 	defer cancel()
-	source, err := workloadapi.NewX509Source(ctx, options...)
+	source, err := spiffetls.NewSource(ctx, config.WorkloadAPI)
 	if err != nil {
-		return nil, fmt.Errorf("egress: get an SVID from the SPIFFE Workload API: %w", err)
+		return nil, fmt.Errorf("egress: %w", err)
 	}
 	e, err := NewFromSource(source, source, config)
 	if err != nil {
@@ -117,25 +112,14 @@ func NewFromSource(svid x509svid.Source, bundle x509bundle.Source, config Config
 	if err != nil {
 		return nil, err
 	}
-	roots, err := x509.SystemCertPool()
-	if err != nil || roots == nil {
-		roots = x509.NewCertPool()
+	roots, err := spiffetls.LoadCAPool(config.CAFile)
+	if err != nil {
+		return nil, fmt.Errorf("egress: %w", err)
 	}
-	if config.CAFile != "" {
-		pem, err := os.ReadFile(config.CAFile)
-		if err != nil {
-			return nil, fmt.Errorf("egress: %w", err)
-		}
-		if !roots.AppendCertsFromPEM(pem) {
-			return nil, fmt.Errorf("egress: %s holds no certificate", config.CAFile)
-		}
-	}
-	tlsConfig := tlsconfig.MTLSClientConfig(svid, bundle, tlsconfig.AuthorizeID(id))
-	tlsConfig.MinVersion = tls.VersionTLS13
 	return &Egress{
 		gateway:   config.Gateway,
 		proxy:     &url.URL{Scheme: "http", Host: host},
-		tlsConfig: tlsConfig,
+		tlsConfig: spiffetls.MTLSConfig(svid, bundle, id),
 		roots:     roots,
 		closer:    func() error { return nil },
 	}, nil
