@@ -23,7 +23,6 @@ import (
 	"github.com/gfx-labs/protocol7/pkg/execution/acpshim"
 	"github.com/gfx-labs/protocol7/pkg/execution/snapshot"
 	"github.com/gfx-labs/protocol7/pkg/execution/snapshot/snapshottest"
-	orchestration "github.com/gfx-labs/protocol7/pkg/orchestration/activity"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/coreworker"
 	"github.com/gfx-labs/protocol7/pkg/p7"
 )
@@ -95,7 +94,7 @@ func (f *fakePool) place(_ context.Context, request domain.PlaceRequest) (domain
 			config := f.snapshots
 			config.Prefix = domain.PoolSnapshotPrefix(config.Prefix, testPool)
 			core, err := coreworker.New(coreworker.Config{TaskQueue: domain.PoolQueue(testPool, slot), Snapshots: config},
-				f.temporal, orchestration.NewSessions(manager), slog.New(slog.DiscardHandler))
+				f.temporal, coreworker.NewSessions(manager), slog.New(slog.DiscardHandler))
 			if err != nil {
 				return domain.PoolPlacement{}, err
 			}

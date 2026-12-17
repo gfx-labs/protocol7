@@ -25,7 +25,7 @@ import (
 	"github.com/gfx-labs/protocol7/pkg/execution/session"
 	"github.com/gfx-labs/protocol7/pkg/execution/snapshot"
 	"github.com/gfx-labs/protocol7/pkg/execution/snapshot/snapshottest"
-	orchestration "github.com/gfx-labs/protocol7/pkg/orchestration/activity"
+	"github.com/gfx-labs/protocol7/pkg/orchestration/coreworker"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/kubernetes"
 )
 
@@ -241,7 +241,7 @@ func TestReconcileDeletesSessionPodsThatNothingOwns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessions := orchestration.NewSessions(manager)
+	sessions := coreworker.NewSessions(manager)
 	record := func(id string, closed bool) {
 		directory := filepath.Join(root, "sessions", id)
 		if err := os.MkdirAll(directory, 0o755); err != nil {

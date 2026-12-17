@@ -25,12 +25,10 @@ func TestEveryCommandHasWhatItsComponentsAskFor(t *testing.T) {
 			Worker: workerCommand{StateDir: "/state", Snapshots: snapshotFlags{Endpoint: "http://s3:8333", Bucket: "b", Prefix: "sessions", PathStyle: true}},
 			Pool:   "0123456789abcdef", WorkerNum: "2", Queue: "p7-pool-0123456789abcdef-2",
 		},
-		"pods with snapshots": &podsCommand{Namespace: "p7", Template: "/template.json", Container: "session", Snapshots: snapshotFlags{Bucket: "b"}},
-		"pods":                &podsCommand{Namespace: "p7", Template: "/template.json", Container: "session"},
-		"files":               &filesCommand{StateDir: "/state"},
-		// The operator credential's writer alone, and beside the artifacts.
-		"files with the operator credential":               &filesCommand{StateDir: "/state", OperatorCredentials: true, Host: "h"},
-		"files with the operator credential and artifacts": &filesCommand{StateDir: "/state", OperatorCredentials: true, Host: "h", Artifacts: artifactFlags{Dir: t.TempDir(), Retention: "24h"}},
+		"pods with snapshots":  &podsCommand{Namespace: "p7", Template: "/template.json", Container: "session", Snapshots: snapshotFlags{Bucket: "b"}},
+		"pods":                 &podsCommand{Namespace: "p7", Template: "/template.json", Container: "session"},
+		"files":                &filesCommand{StateDir: "/state"},
+		"files with artifacts": &filesCommand{StateDir: "/state", Host: "h", Artifacts: artifactFlags{Dir: t.TempDir(), Retention: "24h"}},
 	}
 	for name, command := range commands {
 		options, err := command.options()

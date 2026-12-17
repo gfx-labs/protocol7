@@ -22,7 +22,6 @@ import (
 	"github.com/gfx-labs/protocol7/pkg/execution/session"
 	"github.com/gfx-labs/protocol7/pkg/execution/snapshot"
 	"github.com/gfx-labs/protocol7/pkg/execution/snapshot/snapshottest"
-	"github.com/gfx-labs/protocol7/pkg/orchestration/activity"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/coreworker"
 	"github.com/gfx-labs/protocol7/pkg/p7"
 )
@@ -205,7 +204,7 @@ func (s *snapshotStack) core(root, session string) *coreworker.Worker {
 		s.t.Fatal(err)
 	}
 	core, err := coreworker.New(coreworker.Config{Host: "test", Snapshots: s.snapshots, Session: session},
-		s.temporal, activity.NewSessions(manager), slog.New(slog.DiscardHandler))
+		s.temporal, coreworker.NewSessions(manager), slog.New(slog.DiscardHandler))
 	if err != nil {
 		s.t.Fatal(err)
 	}

@@ -10,7 +10,6 @@ import (
 	"github.com/gfx-labs/protocol7/pkg/domain"
 	"github.com/gfx-labs/protocol7/pkg/execution/acpshim"
 	"github.com/gfx-labs/protocol7/pkg/execution/session"
-	"github.com/gfx-labs/protocol7/pkg/orchestration/activity"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/coreworker"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/kubernetes"
 	"github.com/gfx-labs/protocol7/pkg/transport/stream"
@@ -50,7 +49,7 @@ func coreModule(sessions hostSessions) fx.Option {
 		fx.Supply(sessions),
 		fx.Provide(
 			newSessionManager,
-			activity.NewSessions,
+			coreworker.NewSessions,
 			newCoreWorker,
 		),
 		// Nothing else asks for the worker, and fx builds only what is
@@ -83,7 +82,7 @@ func newSessionManager(params sessionManagerParams) (*session.Manager, error) {
 
 func newCoreWorker(
 	lifecycle fx.Lifecycle, config coreworker.Config, temporalClient client.Client,
-	sessions *activity.Sessions, logger *slog.Logger,
+	sessions *coreworker.Sessions, logger *slog.Logger,
 ) (*coreworker.Worker, error) {
 	worker, err := coreworker.New(config, temporalClient, sessions, logger)
 	if err != nil {

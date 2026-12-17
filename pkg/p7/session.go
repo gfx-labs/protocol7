@@ -11,7 +11,6 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/gfx-labs/protocol7/pkg/domain"
-	"github.com/gfx-labs/protocol7/pkg/orchestration/activity"
 	"github.com/gfx-labs/protocol7/pkg/support/ids"
 )
 
@@ -71,7 +70,7 @@ type SessionPool = domain.PoolSpec
 // a turn fails with when the harness exited while the session was made
 // ready, for example because it has no login. Its message ends with the
 // harness's last output.
-const ErrorHarnessStopped = activity.ErrorHarnessStopped
+const ErrorHarnessStopped = domain.ErrorHarnessStopped
 
 // Session is a handle to an open session. It is plain data: a workflow can
 // keep it in its state and pass it across Continue-As-New.
@@ -99,7 +98,7 @@ var sessionRetry = &temporal.RetryPolicy{
 	BackoffCoefficient:     2,
 	MaximumInterval:        time.Minute,
 	MaximumAttempts:        10,
-	NonRetryableErrorTypes: []string{activity.ErrorSessionClosed, activity.ErrorSessionNotFound},
+	NonRetryableErrorTypes: []string{domain.ErrorSessionClosed, domain.ErrorSessionNotFound},
 }
 
 // OpenSession opens a session on the machine its placement names and returns
@@ -247,7 +246,7 @@ func openSession(ctx workflow.Context, spec SessionSpec, taskQueue string) (*Ses
 // directory was lost (a volume that was replaced) and no snapshot restored it.
 // The failure is final for the turn's retries, since asking again finds
 // nothing. Session.Reopen opens the session again.
-const ErrorSessionNotFound = activity.ErrorSessionNotFound
+const ErrorSessionNotFound = domain.ErrorSessionNotFound
 
 // IsSessionNotFound reports whether err is a turn's or a close's failure
 // because the session's record is gone from the machine.

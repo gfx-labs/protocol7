@@ -10,7 +10,6 @@ import (
 	"go.temporal.io/sdk/testsuite"
 
 	"github.com/gfx-labs/protocol7/pkg/execution/session"
-	"github.com/gfx-labs/protocol7/pkg/orchestration/activity"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/coreworker"
 	"github.com/gfx-labs/protocol7/pkg/p7"
 )
@@ -60,7 +59,7 @@ func startStackWith(t *testing.T, agentVar string, config p7.WorkerConfig, regis
 	if err != nil {
 		t.Fatal(err)
 	}
-	core, err := coreworker.New(coreworker.Config{Host: "test"}, temporalClient, activity.NewSessions(manager), slog.New(slog.DiscardHandler))
+	core, err := coreworker.New(coreworker.Config{Host: "test"}, temporalClient, coreworker.NewSessions(manager), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

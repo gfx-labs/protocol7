@@ -18,7 +18,6 @@ import (
 
 	"github.com/gfx-labs/protocol7/pkg/domain"
 	"github.com/gfx-labs/protocol7/pkg/execution/session"
-	orchestration "github.com/gfx-labs/protocol7/pkg/orchestration/activity"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/coreworker"
 	"github.com/gfx-labs/protocol7/pkg/p7"
 )
@@ -55,7 +54,7 @@ func (f *fakePods) start(_ context.Context, request domain.PodRequest) (domain.P
 	if err != nil {
 		return handle, err
 	}
-	core, err := coreworker.New(coreworker.Config{TaskQueue: handle.TaskQueue}, f.temporal, orchestration.NewSessions(manager), slog.New(slog.DiscardHandler))
+	core, err := coreworker.New(coreworker.Config{TaskQueue: handle.TaskQueue}, f.temporal, coreworker.NewSessions(manager), slog.New(slog.DiscardHandler))
 	if err != nil {
 		return handle, err
 	}

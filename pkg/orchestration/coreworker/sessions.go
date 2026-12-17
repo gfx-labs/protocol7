@@ -1,5 +1,4 @@
-// Package activity holds the activities of the core worker.
-package activity
+package coreworker
 
 import (
 	"context"
@@ -14,17 +13,6 @@ import (
 	"github.com/gfx-labs/protocol7/pkg/execution/session"
 )
 
-// Error types of failures that a retry cannot fix.
-const (
-	ErrorSessionClosed   = "SessionClosed"
-	ErrorSessionNotFound = "SessionNotFound"
-)
-
-// ErrorHarnessStopped is the error type of a harness that exited while its
-// session was made ready. It is retryable: the workflow's retry policy
-// decides how often.
-const ErrorHarnessStopped = "HarnessStopped"
-
 // Sessions are the session activities of one machine.
 type Sessions struct {
 	manager *session.Manager
@@ -37,7 +25,7 @@ func NewSessions(manager *session.Manager) *Sessions { return &Sessions{manager:
 func (s *Sessions) Manager() *session.Manager { return s.manager }
 
 // Register adds the session activities to a worker under their fixed names.
-func (s *Sessions) Register(w worker.Worker) {
+func (s *Sessions) Register(w worker.ActivityRegistry) {
 	w.RegisterActivityWithOptions(s.Open, activity.RegisterOptions{Name: domain.ActivityOpenSession})
 	w.RegisterActivityWithOptions(s.RunTurn, activity.RegisterOptions{Name: domain.ActivityRunTurn})
 	w.RegisterActivityWithOptions(s.Close, activity.RegisterOptions{Name: domain.ActivityCloseSession})
@@ -97,11 +85,11 @@ func classify(err error) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, session.ErrClosed):
-		return temporal.NewNonRetryableApplicationError(err.Error(), ErrorSessionClosed, err)
+		return temporal.NewNonRetryableApplicationError(err.Error(), domain.ErrorSessionClosed, err)
 	case errors.Is(err, os.ErrNotExist):
-		return temporal.NewNonRetryableApplicationError(err.Error(), ErrorSessionNotFound, err)
+		return temporal.NewNonRetryableApplicationError(err.Error(), domain.ErrorSessionNotFound, err)
 	case errors.Is(err, session.ErrHarnessStopped):
-		return temporal.NewApplicationErrorWithCause(err.Error(), ErrorHarnessStopped, err)
+		return temporal.NewApplicationErrorWithCause(err.Error(), domain.ErrorHarnessStopped, err)
 	default:
 		return err
 	}
