@@ -30,10 +30,9 @@ type Client struct {
 	tools      Tools
 }
 
-// Connect dials the shim of dir. With tools set, a session opened or loaded
-// on the connection offers them to the agent, and the connection answers
-// the agent's calls of them. Nil offers none. If tools also implements
-// Permissions, it decides the agent's permission requests.
+// Connect dials the shim of dir. A session opened or loaded on the connection
+// offers tools.Specs to the agent, answers calls via tools.Call, and decides
+// permission requests via tools.Decide (allowing every request when nil).
 func Connect(ctx context.Context, dir string, tools Tools) (*Client, error) {
 	connection, reader, welcome, err := acphost.Connect(ctx, dir, acphost.WithMethodPrefix(methodPrefix))
 	if err != nil {
@@ -43,8 +42,7 @@ func Connect(ctx context.Context, dir string, tools Tools) (*Client, error) {
 		return nil, fmt.Errorf("connect to shim in %s: %w", dir, err)
 	}
 	client := &Client{connection: connection, welcome: welcome, served: make(chan struct{}), tools: tools}
-	permissions, _ := tools.(Permissions)
-	client.acp = acp.NewClientSideConnection(agentRequests{tools: tools, permissions: permissions, shimPid: welcome.Pid}, connection, reader, nil)
+	client.acp = acp.NewClientSideConnection(agentRequests{tools: tools, shimPid: welcome.Pid}, connection, reader, nil)
 	// The shim reports these to whoever is connected. Nothing here needs them.
 	for _, name := range []string{"turn_end", "export_stats", "cgroup_stats"} {
 		method := acphost.MethodName(methodPrefix, name)
@@ -156,9 +154,8 @@ func (c *Client) explain(method string, err error) error {
 // no file, terminal or elicitation capability: the agent does that work
 // itself, in its own environment. It answers MCP requests for the tools.
 type agentRequests struct {
-	tools       Tools
-	permissions Permissions
-	shimPid     int
+	tools   Tools
+	shimPid int
 }
 
 func (agentRequests) SessionUpdate(context.Context, acp.SessionNotification) error { return nil }

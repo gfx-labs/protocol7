@@ -7,19 +7,17 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
-	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
-	"go.temporal.io/sdk/log"
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
-	"golang.org/x/sync/errgroup"
+	"go.uber.org/fx"
 
 	"github.com/gfx-labs/protocol7/pkg/orchestration/build"
-	"github.com/gfx-labs/protocol7/pkg/p7"
-	"github.com/gfx-labs/protocol7/pkg/transport/egress"
+	"github.com/gfx-labs/protocol7/pkg/p7/p7fx"
 	"github.com/gfx-labs/protocol7/pkg/transport/githubapi"
 	"github.com/gfx-labs/protocol7/pkg/transport/hooks"
 )
@@ -28,14 +26,9 @@ import (
 // docs/image-builder.md): the build.Build workflow and its activities on the
 // tenant's build queue, and main builds for pushes from the webhook bus.
 type builderCommand struct {
-	TemporalAddress   string `name:"temporal-address" required:"" help:"Temporal frontend, host:port."`
-	TemporalNamespace string `name:"temporal-namespace" required:"" help:"The tenant's Temporal namespace."`
-	TemporalServerID  string `name:"temporal-server-spiffe-id" env:"TEMPORAL_SERVER_SPIFFE_ID" help:"SPIFFE ID the Temporal frontend must present. Empty connects in plaintext."`
-	SPIFFESocket      string `name:"spiffe-socket" default:"unix:///spiffe-workload-api/spire-agent.sock" help:"SPIFFE Workload API socket."`
+	Temporal temporalFlags `embed:""`
+	PDP      pdpFlags      `embed:""`
 
-	PDPGateway        string `name:"pdp-gateway" required:"" help:"PDP's SPIFFE listener, host:port."`
-	PDPGatewayID      string `name:"pdp-gateway-id" required:"" help:"PDP's SPIFFE ID."`
-	PDPCAFile         string `name:"pdp-ca-file" help:"PEM file of PDP's interception root."`
 	GitHubPlaceholder string `name:"github-placeholder" required:"" help:"Placeholder of the tenant's GitHub binding, which PDP swaps for a read token."`
 
 	Registry       string `name:"registry" default:"zot.registry.svc:5000" help:"zot host:port that builds push to."`
@@ -59,33 +52,86 @@ type builderCommand struct {
 	BuildTimeout time.Duration     `name:"build-timeout" default:"30m" help:"Longest single build."`
 }
 
+func (c *builderCommand) options() (fx.Option, error) {
+	if c.HooksURL != "" && (c.HooksConsumer == "" || c.HooksServerID == "") {
+		return nil, errors.New("builder: hooks-url needs hooks-consumer and hooks-server-id")
+	}
+	return fx.Options(
+		fx.StartTimeout(pdpStartTimeout),
+		fx.StopTimeout(stopTimeout),
+		fx.Supply(
+			c.Temporal.configWithSPIFFESocket(c.PDP.SPIFFESocket),
+			c.PDP.config(),
+			*c,
+		),
+		p7fx.TemporalClient,
+		pdpModule,
+		builderModule,
+	), nil
+}
+
 // Run starts the builder and blocks until ctx ends.
 func (c *builderCommand) Run(ctx context.Context, logger *slog.Logger) error {
-	if c.HooksURL != "" && (c.HooksConsumer == "" || c.HooksServerID == "") {
-		return errors.New("builder: hooks-url needs hooks-consumer and hooks-server-id")
+	options, err := c.options()
+	if err != nil {
+		return err
 	}
+	return p7fx.Run(ctx, logger, options)
+}
+
+var builderModule = fx.Module("builder",
+	fx.Provide(newBuilderForwarder),
+	fx.Invoke(runBuilder),
+)
+
+func newBuilderForwarder(lifecycle fx.Lifecycle, shutdowner fx.Shutdowner, pdp *pdpClient, logger *slog.Logger) (*build.Forwarder, error) {
+	forwarder, err := build.NewForwarder(pdp)
+	if err != nil {
+		return nil, err
+	}
+	var cancel context.CancelFunc
+	done := make(chan struct{})
+	lifecycle.Append(fx.Hook{
+		OnStart: func(context.Context) error {
+			var ctx context.Context
+			ctx, cancel = context.WithCancel(context.Background())
+			go func() {
+				defer close(done)
+				if err := forwarder.Serve(ctx); err != nil && ctx.Err() == nil {
+					logger.Error("builder forwarder stopped", "error", err)
+					_ = shutdowner.Shutdown(fx.ExitCode(1))
+				}
+			}()
+			return nil
+		},
+		OnStop: func(ctx context.Context) error {
+			cancel()
+			err := forwarder.Close()
+			select {
+			case <-done:
+				return err
+			case <-ctx.Done():
+				return errors.Join(err, ctx.Err())
+			}
+		},
+	})
+	return forwarder, nil
+}
+
+func runBuilder(
+	lifecycle fx.Lifecycle, shutdowner fx.Shutdowner, c builderCommand,
+	temporalClient client.Client, pdp *pdpClient, forwarder *build.Forwarder, logger *slog.Logger,
+) error {
 	var packages []string
 	for _, image := range c.Images {
 		packages = append(packages, image.Package)
 	}
-
-	pdp, err := egress.New(ctx, egress.Config{WorkloadAPI: c.SPIFFESocket, Gateway: c.PDPGateway, GatewayID: c.PDPGatewayID, CAFile: c.PDPCAFile})
-	if err != nil {
-		return err
-	}
-	defer pdp.Close()
 	github := githubapi.NewThroughPDP(c.GitHubPlaceholder, "")
-	github.UseHTTP(pdp.Client(30 * time.Second))
-	forwarder, err := build.NewForwarder(pdp)
-	if err != nil {
-		return err
-	}
 	gitEnv := []string{"PATH=" + os.Getenv("PATH"), "HTTPS_PROXY=" + forwarder.ProxyURL(), "https_proxy=" + forwarder.ProxyURL()}
-	if c.PDPCAFile != "" {
-		gitEnv = append(gitEnv, "GIT_SSL_CAINFO="+c.PDPCAFile)
+	if c.PDP.CAFile != "" {
+		gitEnv = append(gitEnv, "GIT_SSL_CAINFO="+c.PDP.CAFile)
 	}
-
-	credential := build.WorkloadCredential(c.SPIFFESocket)
+	credential := build.WorkloadCredential(c.PDP.SPIFFESocket)
 	registryTransport, err := build.TrustingTransport(c.RegistryCAFile)
 	if err != nil {
 		return fmt.Errorf("builder: registry CA: %w", err)
@@ -107,48 +153,62 @@ func (c *builderCommand) Run(ctx context.Context, logger *slog.Logger) error {
 	}
 	builder := &build.Builder{Repository: c.Repository, Images: c.Images, BuildTimeout: c.BuildTimeout}
 
-	temporalClient, closeClient, err := p7.NewTemporalClient(client.Options{
-		HostPort: c.TemporalAddress, Namespace: c.TemporalNamespace, Logger: log.NewStructuredLogger(logger),
-	}, p7.TemporalSPIFFE{Socket: c.SPIFFESocket, ServerID: c.TemporalServerID})
-	if err != nil {
-		return err
-	}
-	defer closeClient()
 	w := worker.New(temporalClient, build.TaskQueue, worker.Options{MaxConcurrentActivityExecutionSize: max(c.MaxBuilds, 1) + 3})
 	w.RegisterWorkflowWithOptions(builder.Workflow, workflow.RegisterOptions{Name: build.WorkflowName})
-	activities.RegisterOn(registrar{w})
+	activities.RegisterOn(w)
 
-	group, ctx := errgroup.WithContext(ctx)
-	group.Go(func() error { return forwarder.Serve(ctx) })
-	group.Go(func() error {
-		<-ctx.Done()
-		return forwarder.Close()
+	var cancel context.CancelFunc
+	var wg sync.WaitGroup
+	lifecycle.Append(fx.Hook{
+		OnStart: func(context.Context) error {
+			github.UseHTTP(pdp.Client(30 * time.Second))
+			if err := w.Start(); err != nil {
+				return err
+			}
+			var runCtx context.Context
+			runCtx, cancel = context.WithCancel(context.Background())
+			if scaler != nil {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					if err := scaler.Run(runCtx, func() bool { return running.Load() > 0 }); err != nil && runCtx.Err() == nil {
+						logger.Error("builder scaler stopped", "error", err)
+						_ = shutdowner.Shutdown(fx.ExitCode(1))
+					}
+				}()
+			}
+			if c.HooksURL != "" {
+				handler := build.PushHandler{Repository: c.Repository, Branch: c.Branch, Inputs: c.Inputs, Temporal: temporalClient, Deploy: c.DeployOnPush}
+				// The bus only warms the cache for pushes. A builder that cannot reach
+				// it still serves the build queue, so a failure is logged and tried
+				// again, and never ends the builder.
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					if err := hooks.SubscribeRetrying(runCtx, logger,
+						hooks.SubscriberConfig{URL: c.HooksURL, Consumer: c.HooksConsumer, SPIFFESocket: c.PDP.SPIFFESocket, ServerID: c.HooksServerID},
+						pushDelivery(handler)); err != nil && runCtx.Err() == nil {
+						logger.Error("builder push subscriber stopped", "error", err)
+						_ = shutdowner.Shutdown(fx.ExitCode(1))
+					}
+				}()
+			}
+			logger.Info("builder started", "repository", c.Repository, "images", len(c.Images), "queue", build.TaskQueue)
+			return nil
+		},
+		OnStop: func(ctx context.Context) error {
+			cancel()
+			w.Stop()
+			done := make(chan struct{})
+			go func() { defer close(done); wg.Wait() }()
+			select {
+			case <-done:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		},
 	})
-	group.Go(func() error {
-		if err := w.Start(); err != nil {
-			return err
-		}
-		<-ctx.Done()
-		w.Stop()
-		return nil
-	})
-	if scaler != nil {
-		group.Go(func() error { return scaler.Run(ctx, func() bool { return running.Load() > 0 }) })
-	}
-	if c.HooksURL != "" {
-		handler := build.PushHandler{Repository: c.Repository, Branch: c.Branch, Inputs: c.Inputs, Temporal: temporalClient, Deploy: c.DeployOnPush}
-		// The bus only warms the cache for pushes. A builder that cannot reach
-		// it still serves the build queue, so a failure is logged and tried
-		// again, and never ends the builder.
-		group.Go(func() error {
-			return hooks.SubscribeRetrying(ctx, logger, hooks.SubscriberConfig{URL: c.HooksURL, Consumer: c.HooksConsumer, SPIFFESocket: c.SPIFFESocket, ServerID: c.HooksServerID},
-				pushDelivery(handler))
-		})
-	}
-	logger.Info("builder started", "repository", c.Repository, "images", len(c.Images), "queue", build.TaskQueue)
-	if err := group.Wait(); err != nil && !errors.Is(err, context.Canceled) {
-		return err
-	}
 	return nil
 }
 
@@ -182,10 +242,4 @@ func (s countingSolver) Solve(ctx context.Context, job build.SolveJob, progress 
 	s.running.Add(1)
 	defer s.running.Add(-1)
 	return s.solver.Solve(ctx, job, progress)
-}
-
-type registrar struct{ worker worker.Worker }
-
-func (r registrar) RegisterActivity(name string, function any) {
-	r.worker.RegisterActivityWithOptions(function, activity.RegisterOptions{Name: name})
 }

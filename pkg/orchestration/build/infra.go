@@ -1,16 +1,10 @@
 package build
 
 import (
-	"bytes"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +21,9 @@ import (
 	"github.com/spiffe/go-spiffe/v2/workloadapi"
 	"github.com/tonistiigi/fsutil"
 	"google.golang.org/grpc"
+
+	"github.com/gfx-labs/protocol7/pkg/internal/kubehttp"
+	"github.com/gfx-labs/protocol7/pkg/internal/spiffetls"
 )
 
 // JWTAudience is the audience zot accepts JWT-SVIDs for.
@@ -59,23 +56,7 @@ func WorkloadCredential(socket string) Credential {
 // TrustingTransport returns a transport that trusts caFile on top of the
 // system roots and uses no proxy, for zot and buildkitd inside the cluster.
 func TrustingTransport(caFile string) (*http.Transport, error) {
-	roots, err := x509.SystemCertPool()
-	if err != nil || roots == nil {
-		roots = x509.NewCertPool()
-	}
-	if caFile != "" {
-		pem, err := os.ReadFile(caFile)
-		if err != nil {
-			return nil, err
-		}
-		if !roots.AppendCertsFromPEM(pem) {
-			return nil, fmt.Errorf("%s holds no certificate", caFile)
-		}
-	}
-	base := http.DefaultTransport.(*http.Transport).Clone()
-	base.Proxy = nil
-	base.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
-	return base, nil
+	return spiffetls.TrustingTransport(caFile)
 }
 
 // Zot is Registry on zot with the builder's JWT-SVID.
@@ -287,18 +268,13 @@ func NewInClusterScaler(namespaceAndName string, idleAfter time.Duration) (*Scal
 	if !ok || namespace == "" || statefulSet == "" {
 		return nil, fmt.Errorf("buildkit StatefulSet %q is not namespace/name", namespaceAndName)
 	}
-	host, port := os.Getenv("KUBERNETES_SERVICE_HOST"), os.Getenv("KUBERNETES_SERVICE_PORT")
-	if host == "" || port == "" {
-		return nil, errors.New("not in a cluster: KUBERNETES_SERVICE_HOST is unset")
-	}
-	const directory = "/var/run/secrets/kubernetes.io/serviceaccount"
-	httpTransport, err := TrustingTransport(directory + "/ca.crt")
+	api, err := kubehttp.New(kubehttp.Config{})
 	if err != nil {
 		return nil, err
 	}
 	return &Scaler{
-		APIServer: "https://" + host + ":" + port, Namespace: namespace, Name: statefulSet,
-		TokenFile: directory + "/token", HTTP: &http.Client{Transport: httpTransport, Timeout: 30 * time.Second}, IdleAfter: idleAfter,
+		APIServer: api.APIServer, Namespace: namespace, Name: statefulSet,
+		TokenFile: api.TokenFile, HTTP: api.HTTP, IdleAfter: idleAfter,
 	}, nil
 }
 
@@ -362,57 +338,23 @@ func (s *Scaler) path() string {
 	return "/apis/apps/v1/namespaces/" + s.Namespace + "/statefulsets/" + s.Name
 }
 
+func (s *Scaler) client() *kubehttp.Client {
+	return &kubehttp.Client{APIServer: s.APIServer, TokenFile: s.TokenFile, HTTP: s.HTTP}
+}
+
 func (s *Scaler) scale(ctx context.Context, replicas int) error {
-	body, _ := json.Marshal(map[string]any{"spec": map[string]any{"replicas": replicas}})
-	_, err := s.call(ctx, http.MethodPatch, s.path()+"/scale", body)
-	return err
+	body := map[string]any{"spec": map[string]any{"replicas": replicas}}
+	return s.client().DoAs(ctx, http.MethodPatch, s.path()+"/scale", "application/merge-patch+json", body, nil)
 }
 
 func (s *Scaler) ready(ctx context.Context) (bool, error) {
-	content, err := s.call(ctx, http.MethodGet, s.path(), nil)
-	if err != nil {
-		return false, err
-	}
 	var state struct {
 		Status struct {
 			ReadyReplicas int `json:"readyReplicas"`
 		} `json:"status"`
 	}
-	if err := json.Unmarshal(content, &state); err != nil {
+	if err := s.client().Do(ctx, http.MethodGet, s.path(), nil, &state); err != nil {
 		return false, err
 	}
 	return state.Status.ReadyReplicas > 0, nil
-}
-
-func (s *Scaler) call(ctx context.Context, method, path string, body []byte) ([]byte, error) {
-	token, err := os.ReadFile(s.TokenFile)
-	if err != nil {
-		return nil, fmt.Errorf("read the service account token: %w", err)
-	}
-	var reader io.Reader
-	if body != nil {
-		reader = bytes.NewReader(body)
-	}
-	request, err := http.NewRequestWithContext(ctx, method, s.APIServer+path, reader)
-	if err != nil {
-		return nil, err
-	}
-	request.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
-	request.Header.Set("Accept", "application/json")
-	if body != nil {
-		request.Header.Set("Content-Type", "application/merge-patch+json")
-	}
-	response, err := s.HTTP.Do(request)
-	if err != nil {
-		return nil, err
-	}
-	defer response.Body.Close()
-	content, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
-	if err != nil {
-		return nil, err
-	}
-	if response.StatusCode >= 300 {
-		return nil, fmt.Errorf("%s %s: %s: %s", method, path, response.Status, strings.TrimSpace(string(content)))
-	}
-	return content, nil
 }

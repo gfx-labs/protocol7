@@ -2,10 +2,8 @@ package build
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"net/url"
-	"path"
 	"slices"
 	"strings"
 	"time"
@@ -81,12 +79,18 @@ type BranchBuildResult struct {
 	Images []Image
 }
 
-// BuildBranchWithImages runs the same build and pin commands as BuildBranch.
-func BuildBranchWithImages(ctx workflow.Context, request BranchRequest, options BuildOptions) (BranchBuildResult, error) {
-	activityContext := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+// withPullActivityOptions applies the standard short activity options for
+// GitHub-backed pull, pin and deploy activities.
+func withPullActivityOptions(ctx workflow.Context) workflow.Context {
+	return workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 		StartToCloseTimeout: 5 * time.Minute,
 		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 3},
 	})
+}
+
+// BuildBranchWithImages runs the same build and pin commands as BuildBranch.
+func BuildBranchWithImages(ctx workflow.Context, request BranchRequest, options BuildOptions) (BranchBuildResult, error) {
+	activityContext := withPullActivityOptions(ctx)
 	var head string
 	if err := workflow.ExecuteActivity(activityContext, ActivityBranchHead, request).Get(ctx, &head); err != nil {
 		return BranchBuildResult{}, err
@@ -136,7 +140,7 @@ func (a *PullActivities) PinBranch(ctx context.Context, request PinRequest) (str
 		}
 		previousPinTree = commit.Tree.SHA
 	}
-	files, modes, baseTree, err := a.manifestFiles(ctx, prefix, request.Result.Commit)
+	files, modes, baseTree, err := a.manifestFiles(ctx, request.Repository, request.Result.Commit)
 	if err != nil {
 		return "", err
 	}
@@ -175,44 +179,24 @@ func (a *PullActivities) PinBranch(ctx context.Context, request PinRequest) (str
 func pinMessage(commit string) string { return "pin: builder images for " + commit }
 
 // manifestFiles reads the YAML manifests under kubernetes/ of a commit, with
-// their modes, and the commit's root tree. The prefix is the repository's
-// "/repos/<owner>/<name>/git/".
-func (a *PullActivities) manifestFiles(ctx context.Context, prefix, commit string) (files, modes map[string]string, tree string, err error) {
-	var listing struct {
-		SHA       string `json:"sha"`
-		Truncated bool   `json:"truncated"`
-		Tree      []struct {
-			Path string `json:"path"`
-			Mode string `json:"mode"`
-			Type string `json:"type"`
-			SHA  string `json:"sha"`
-		} `json:"tree"`
-	}
-	if err := a.GitHub.Do(ctx, "GET", prefix+"trees/"+commit+"?recursive=1", nil, &listing); err != nil {
-		return nil, nil, "", githubapi.Settle(err)
-	}
-	if listing.Truncated {
-		return nil, nil, "", fmt.Errorf("build: manifest tree is truncated")
+// their modes, and the commit's root tree.
+func (a *PullActivities) manifestFiles(ctx context.Context, repository, commit string) (files, modes map[string]string, tree string, err error) {
+	tree, entries, err := fetchGitTree(ctx, a.GitHub, repository, commit)
+	if err != nil {
+		return nil, nil, "", err
 	}
 	files, modes = make(map[string]string), make(map[string]string)
-	for _, entry := range listing.Tree {
-		if entry.Type != "blob" || (entry.Mode != "100644" && entry.Mode != "100755") || !strings.HasPrefix(entry.Path, "kubernetes/") || (path.Ext(entry.Path) != ".yaml" && path.Ext(entry.Path) != ".yml") {
+	for name, entry := range entries {
+		if !entry.isWritableManifest() {
 			continue
 		}
-		var blob struct{ Content, Encoding string }
-		if err := a.GitHub.Do(ctx, "GET", prefix+"blobs/"+entry.SHA, nil, &blob); err != nil {
-			return nil, nil, "", githubapi.Settle(err)
-		}
-		if blob.Encoding != "base64" {
-			return nil, nil, "", fmt.Errorf("build: unsupported blob encoding %q", blob.Encoding)
-		}
-		content, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(blob.Content, "\n", ""))
+		content, err := fetchGitBlob(ctx, a.GitHub, repository, entry.SHA)
 		if err != nil {
-			return nil, nil, "", fmt.Errorf("build: decode %s: %w", entry.Path, err)
+			return nil, nil, "", err
 		}
-		files[entry.Path], modes[entry.Path] = string(content), entry.Mode
+		files[name], modes[name] = content, entry.Mode
 	}
-	return files, modes, listing.SHA, nil
+	return files, modes, tree, nil
 }
 
 // branchPath escapes each segment of a branch name and keeps its slashes. GitHub

@@ -2,12 +2,9 @@ package kubernetes_test
 
 import (
 	"context"
-	"encoding/json"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -27,54 +24,15 @@ import (
 // start of the same session is not an error. Deleting a pod that is gone is
 // not an error either.
 func TestStartAndDeleteASessionPod(t *testing.T) {
-	var posted map[string]any
-	created := false
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer tok" {
-			t.Errorf("%s %s sent %q, want the token", r.Method, r.URL.Path, r.Header.Get("Authorization"))
-		}
-		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/namespaces/p7/pods":
-			if created {
-				w.WriteHeader(http.StatusConflict)
-				_, _ = w.Write([]byte(`{"message":"exists"}`))
-				return
-			}
-			body, _ := io.ReadAll(r.Body)
-			if err := json.Unmarshal(body, &posted); err != nil {
-				t.Fatal(err)
-			}
-			created = true
-			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{}`))
-		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/namespaces/p7/pods/p7-session-s1":
-			if !created {
-				w.WriteHeader(http.StatusNotFound)
-				_, _ = w.Write([]byte(`{"message":"not found"}`))
-				return
-			}
-			created = false
-			_, _ = w.Write([]byte(`{}`))
-		default:
-			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	t.Cleanup(server.Close)
-	dir := t.TempDir()
-	token, template := filepath.Join(dir, "token"), filepath.Join(dir, "pod.json")
-	if err := os.WriteFile(token, []byte("tok\n"), 0o600); err != nil {
-		t.Fatal(err)
+	api := newFakeKubeAPI()
+	api.wantAuth = "Bearer tok"
+	api.onBadAuth = func(method, path, got string) {
+		t.Errorf("%s %s sent %q, want the token", method, path, got)
 	}
+	server := api.start(t)
 	pod := `{"metadata":{"labels":{"app":"p7-session"},"resourceVersion":"9"},"spec":{"serviceAccountName":"p7-session","subdomain":"p7-session",
 		"containers":[{"name":"forward"},{"name":"session","image":"img","env":[{"name":"P7_SESSION","value":"stale"},{"name":"KEEP","value":"1"}]}]}}`
-	if err := os.WriteFile(template, []byte(pod), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	pods, err := kubernetes.New(kubernetes.Config{Namespace: "p7", TemplateFile: template, SessionContainer: "session", APIServer: server.URL, TokenFile: token}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	pods := newTestPods(t, server.URL, pod, kubernetes.Config{}, nil)
 
 	ctx := context.Background()
 	request := domain.PodRequest{Session: "s1", Owner: "chat-x", OpenTimeout: 10 * time.Minute}
@@ -85,6 +43,7 @@ func TestStartAndDeleteASessionPod(t *testing.T) {
 	if handle.Name != "p7-session-s1" || handle.TaskQueue != "p7-session-s1" {
 		t.Errorf("handle %+v", handle)
 	}
+	posted := api.pod("p7-session-s1")
 	metadata := posted["metadata"].(map[string]any)
 	labels := metadata["labels"].(map[string]any)
 	if metadata["name"] != "p7-session-s1" || metadata["resourceVersion"] != nil || labels["app"] != "p7-session" ||
@@ -144,38 +103,13 @@ func TestDeletingAPodDeletesItsSnapshotOnceThePodIsGone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var reads atomic.Int32
-	deleted := false
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodDelete:
-			deleted = true
-			_, _ = w.Write([]byte(`{}`))
-		case http.MethodGet:
-			// The pod ends gracefully: it is there for two more reads.
-			if reads.Add(1) <= 2 {
-				_, _ = w.Write([]byte(`{}`))
-				return
-			}
-			w.WriteHeader(http.StatusNotFound)
-			_, _ = w.Write([]byte(`{"message":"gone"}`))
-		}
-	}))
-	t.Cleanup(server.Close)
-	dir := t.TempDir()
-	token, template := filepath.Join(dir, "token"), filepath.Join(dir, "pod.json")
-	if err := os.WriteFile(token, []byte("tok"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(template, []byte(`{"spec":{"containers":[{"name":"session"}]}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	pods, err := kubernetes.New(kubernetes.Config{
-		Namespace: "p7", TemplateFile: template, SessionContainer: "session", APIServer: server.URL, TokenFile: token, Snapshots: snapshots,
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The pod ends gracefully: it is there for two more reads after delete.
+	api := newFakeKubeAPI()
+	api.deleteGraceReads = 2
+	api.addPod("p7-session-s1", nil, nil, time.Now(), nil, time.Time{})
+	server := api.start(t)
+	pods := newTestPods(t, server.URL, `{"spec":{"containers":[{"name":"session"}]}}`, kubernetes.Config{Snapshots: snapshots}, nil)
+
 	// Run as an activity, which is how the workflow calls it: it heartbeats
 	// while it waits, so that a pod that ends slowly is not taken for a hang.
 	env := (&testsuite.WorkflowTestSuite{}).NewTestActivityEnvironment()
@@ -188,8 +122,9 @@ func TestDeletingAPodDeletesItsSnapshotOnceThePodIsGone(t *testing.T) {
 	if beats.Load() < 1 {
 		t.Errorf("the delete heartbeat %d times while it waited, want at least 1", beats.Load())
 	}
-	if !deleted || reads.Load() != 3 {
-		t.Errorf("pod deleted %v and read %d times, want deleted and read until it was gone", deleted, reads.Load())
+	deleted := slices.Contains(api.deletedPods(), "p7-session-s1")
+	if !deleted || api.podReads() != 3 {
+		t.Errorf("pod deleted %v and read %d times, want deleted and read until it was gone", deleted, api.podReads())
 	}
 	if found, err := store.Restore(ctx, "s1", filepath.Join(t.TempDir(), "x"), nil); err != nil || found {
 		t.Errorf("the snapshot is still there: %v, %v", found, err)

@@ -46,13 +46,7 @@ const (
 type Child = navi.Child
 
 func liveChildren(state *State) int {
-	count := 0
-	for _, child := range state.Children {
-		if !child.Done {
-			count++
-		}
-	}
-	return count
+	return countBy(state.Children, func(child *Child) bool { return !child.Done })
 }
 
 // NewID is a new ID made in a side effect, so that a replay reads the same
@@ -375,20 +369,7 @@ func takeChildReport(ctx workflow.Context, state *State, result *Report) {
 func acquireModel(ctx workflow.Context, state *State) error {
 	// Different models on the same PDP account share a slot. Fallback lists
 	// hold every account in sorted order, so they cannot evade the bound.
-	names := []string{}
-	for _, entry := range state.Request.Models {
-		for _, model := range strings.Split(entry, ",") {
-			account, _, _ := strings.Cut(strings.TrimSpace(model), "/")
-			if account != "" && !slices.Contains(names, account) {
-				names = append(names, account)
-			}
-		}
-	}
-	if len(names) == 0 {
-		names = append(names, "default")
-	}
-	slices.Sort(names)
-	for _, name := range names {
+	for _, name := range modelAccounts(state.Request.Models) {
 		lease, err := p7.AcquireLimit(ctx, "model:"+name, 0)
 		if err != nil {
 			releaseModel(ctx, state)

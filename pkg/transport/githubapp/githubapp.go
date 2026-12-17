@@ -25,9 +25,10 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/gfx-labs/protocol7/pkg/internal/util"
 )
 
 // Config configures a Refresher.
@@ -215,23 +216,7 @@ func (r *Refresher) assertion(now time.Time) (string, error) {
 // a token. The group may read it: the agent's container shares the volume's
 // group and not this container's user.
 func (r *Refresher) write(token string) error {
-	temporary, err := os.CreateTemp(filepath.Dir(r.config.TokenFile), ".token-*")
-	if err != nil {
-		return fmt.Errorf("write the token: %w", err)
-	}
-	defer os.Remove(temporary.Name())
-	if _, err := temporary.WriteString(token); err != nil {
-		temporary.Close()
-		return fmt.Errorf("write the token: %w", err)
-	}
-	if err := temporary.Chmod(0o640); err != nil {
-		temporary.Close()
-		return fmt.Errorf("write the token: %w", err)
-	}
-	if err := temporary.Close(); err != nil {
-		return fmt.Errorf("write the token: %w", err)
-	}
-	if err := os.Rename(temporary.Name(), r.config.TokenFile); err != nil {
+	if err := util.AtomicWrite(r.config.TokenFile, []byte(token), 0o640); err != nil {
 		return fmt.Errorf("write the token: %w", err)
 	}
 	return nil

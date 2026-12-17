@@ -3,7 +3,6 @@ package session_test
 import (
 	"context"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 
@@ -11,20 +10,16 @@ import (
 	"github.com/gfx-labs/protocol7/pkg/execution/session"
 )
 
-// toolCaller is a ToolCaller that cannot send permission requests.
-type toolCaller struct{}
-
-func (toolCaller) CallTool(context.Context, string, string, domain.ToolCall) (domain.ToolResult, error) {
-	return domain.ToolResult{}, errors.New("no tools in this test")
-}
-
-// permissionCaller also decides permission requests, with decide, and keeps
-// what it was asked.
+// permissionCaller decides permission requests with decide and keeps what it
+// was asked.
 type permissionCaller struct {
-	toolCaller
 	decide func(domain.PermissionRequest) (domain.PermissionDecision, error)
 	asked  []domain.PermissionRequest
 	owners []string
+}
+
+func (*permissionCaller) CallTool(context.Context, string, string, domain.ToolCall) (domain.ToolResult, error) {
+	return domain.ToolResult{}, errors.New("no tools in this test")
 }
 
 func (p *permissionCaller) CallPermission(_ context.Context, owner, _ string, request domain.PermissionRequest) (domain.PermissionDecision, error) {
@@ -39,32 +34,8 @@ func (p *permissionCaller) CallPermission(_ context.Context, owner, _ string, re
 // with none.
 func permissionAnswer(t *testing.T, caller session.ToolCaller, request domain.SessionRequest, command string) string {
 	t.Helper()
-	binary, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	root, err := os.MkdirTemp("", "p7")
-	if err != nil {
-		t.Fatal(err)
-	}
-	manager, err := session.NewManager(session.Config{
-		Root: root, ShimBinary: binary, Tools: caller,
-		Harness: session.Harness{Command: binary, Env: []string{agentLogEnv + "=" + root + "/agent.log"}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := manager.Close(context.Background(), domain.CloseRequest{Session: "s1"}); err != nil {
-			t.Errorf("close: %v", err)
-		}
-		_ = os.RemoveAll(root)
-	})
-	request.ID = "s1"
-	if _, err := manager.Open(t.Context(), request); err != nil {
-		t.Fatal(err)
-	}
-	result, err := manager.RunTurn(t.Context(), domain.TurnRequest{Session: "s1", Turn: "t1", Prompt: "ask " + command}, session.TurnControl{})
+	f := openSession(t, request, func(config *session.Config) { config.Tools = caller })
+	result, err := f.turn(t.Context(), "t1", "ask "+command, session.TurnControl{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +63,6 @@ func TestPermissionRequestsAreDecidedByTheOwnerAndDeniedWhenItCannotBeAsked(t *t
 		{name: "owner cannot be reached", caller: decide(true, errors.New("no such workflow")), request: owned, command: "ls", want: "permission reject"},
 		{name: "denied and no reject option", caller: decide(false, nil), request: owned, command: "allow-only", want: "permission cancelled"},
 		{name: "no tool caller on the manager", caller: nil, request: owned, command: "ls", want: "permission reject"},
-		{name: "a caller that cannot ask permissions", caller: toolCaller{}, request: owned, command: "ls", want: "permission reject"},
 		{name: "no owner", caller: decide(true, nil), request: domain.SessionRequest{Permissions: true}, command: "ls", want: "permission reject"},
 		{name: "permissions not asked for", caller: decide(false, nil), request: domain.SessionRequest{Owner: "workflow"}, command: "rm", want: "permission allow"},
 		{name: "permissions not asked for, no caller", caller: nil, request: domain.SessionRequest{}, command: "rm", want: "permission allow"},

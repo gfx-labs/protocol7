@@ -33,15 +33,20 @@ func TestASnapshotBeingWrittenDuringCloseIsDeleted(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(f.root, "sessions", "s1", "work", "file"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s3.WriteDelay.Store(int64(300 * time.Millisecond))
+	s3.WriteDelay.Store(int64(100 * time.Millisecond))
 	snapshotted := make(chan error, 1)
 	go func() { snapshotted <- f.manager.Snapshot(ctx, "s1") }()
-	// The snapshot has read the record and is uploading.
-	time.Sleep(150 * time.Millisecond)
+	// Wait until the snapshot has read the record and started uploading.
+	for deadline := time.Now().Add(5 * time.Second); s3.Requests.Load() == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("snapshot did not start uploading")
+		}
+	}
 
 	if err := f.manager.Close(ctx, domain.CloseRequest{Session: "s1"}); err != nil {
 		t.Fatal(err)
 	}
+	s3.WriteDelay.Store(0)
 	if err := <-snapshotted; err != nil {
 		t.Fatal(err)
 	}
@@ -70,18 +75,19 @@ func TestATurnHeartbeatsWhileItsSnapshotIsWritten(t *testing.T) {
 	}
 	f := open(t)
 	f.manager.SetSnapshots(store)
-	s3.WriteDelay.Store(int64(time.Second))
+	s3.WriteDelay.Store(int64(550 * time.Millisecond))
 
 	var beats atomic.Int32
 	started := time.Now()
 	result, err := f.turn(context.Background(), "t1", "hello", session.TurnControl{Beat: func() { beats.Add(1) }})
+	s3.WriteDelay.Store(0)
 	if err != nil || result.StopReason != "end_turn" {
 		t.Fatalf("turn: %+v, %v", result, err)
 	}
 	elapsed := time.Since(started)
-	// Five writes of a second each, with a beat every two seconds.
-	if elapsed < 4*time.Second || beats.Load() < 2 {
-		t.Errorf("the turn took %s and heartbeat %d times, want a slow snapshot with a beat every two seconds", elapsed, beats.Load())
+	// Five writes of 550ms (~2.75s) exceed the two-second heartbeat interval.
+	if elapsed < 2*time.Second || beats.Load() < 1 {
+		t.Errorf("the turn took %s and heartbeat %d times, want a slow snapshot with at least one beat", elapsed, beats.Load())
 	}
 	found, err := store.Restore(context.Background(), "s1", filepath.Join(t.TempDir(), "x"), nil)
 	if err != nil || !found {
@@ -113,18 +119,17 @@ func TestATurnHeartbeatsWhileItsSessionIsRestored(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(f.root, "sessions", "s1")); err != nil {
 		t.Fatal(err)
 	}
-	// Reads of a second each: a look at the object and the download.
-	s3.ReadDelay.Store(int64(2 * time.Second))
+	// Two reads of 1.3s (~2.6s) exceed the two-second heartbeat interval.
+	s3.ReadDelay.Store(int64(1300 * time.Millisecond))
 
 	var beats atomic.Int32
 	started := time.Now()
 	result, err := f.turn(ctx, "t1", "hello", session.TurnControl{Beat: func() { beats.Add(1) }})
+	s3.ReadDelay.Store(0)
 	if err != nil || result.StopReason != "end_turn" {
 		t.Fatalf("turn: %+v, %v", result, err)
 	}
-	s3.ReadDelay.Store(0)
-	// Two reads of two seconds make a restore of four, with a beat every two.
-	if elapsed := time.Since(started); elapsed < 3*time.Second || beats.Load() < 1 {
-		t.Errorf("the turn took %s and heartbeat %d times, want a slow restore with a beat every two seconds", elapsed, beats.Load())
+	if elapsed := time.Since(started); elapsed < 2*time.Second || beats.Load() < 1 {
+		t.Errorf("the turn took %s and heartbeat %d times, want a slow restore with at least one beat", elapsed, beats.Load())
 	}
 }

@@ -3,7 +3,18 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
+	"regexp"
 	"time"
+)
+
+// Error types of session activity failures.
+const (
+	// ErrorSessionClosed and ErrorSessionNotFound are non-retryable failures.
+	ErrorSessionClosed   = "SessionClosed"
+	ErrorSessionNotFound = "SessionNotFound"
+	// ErrorHarnessStopped is retryable: the workflow's retry policy decides how often.
+	ErrorHarnessStopped = "HarnessStopped"
 )
 
 // Activity names of the core worker.
@@ -219,4 +230,24 @@ type SessionState struct {
 // CloseRequest is the input of ActivityCloseSession.
 type CloseRequest struct {
 	Session string `json:"session"`
+}
+
+// The ID is a directory name, part of a unix socket path, which Linux limits
+// to 107 bytes, and one token of a stream subject, so it holds no dot.
+var sessionIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,47}$`)
+
+// CheckSessionID rejects an ID that is not a valid session directory name.
+func CheckSessionID(id string) error {
+	if !sessionIDPattern.MatchString(id) {
+		return fmt.Errorf("session ID %q: use up to 48 lower-case letters, digits, '_' or '-', starting with a letter or digit", id)
+	}
+	return nil
+}
+
+// SessionWorkspace returns the workspace directory of session id under root.
+func SessionWorkspace(root, id string) (string, error) {
+	if err := CheckSessionID(id); err != nil {
+		return "", err
+	}
+	return filepath.Join(root, "sessions", id, "work"), nil
 }

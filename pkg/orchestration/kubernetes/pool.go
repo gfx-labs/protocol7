@@ -20,6 +20,7 @@ import (
 
 	"github.com/gfx-labs/protocol7/pkg/domain"
 	"github.com/gfx-labs/protocol7/pkg/execution/snapshot"
+	"github.com/gfx-labs/protocol7/pkg/internal/util"
 )
 
 // Pools: the pods of a pool's workers, and the activities by which the pool's
@@ -76,19 +77,15 @@ func (a *poolActivities) StartWorker(ctx context.Context, request domain.PoolWor
 		err := a.pods.do(ctx, http.MethodGet, path, nil, &existing)
 		switch {
 		case isStatus(err, http.StatusNotFound):
-			pod, err := a.pods.renderWorker(request, placement)
+			created, err := a.pods.createPod(ctx, workerPodSpec(request, placement))
 			if err != nil {
-				return placement, temporal.NewNonRetryableApplicationError(err.Error(), "PodTemplate", err)
+				return placement, err
 			}
-			err = a.pods.do(ctx, http.MethodPost, a.pods.podsPath(), pod, nil)
-			switch {
-			case err == nil:
-				a.pods.logger.Info("pool worker created", "pool", request.Pool.Name, "slot", request.Slot, "pod", placement.Pod)
-				return placement, nil
-			case isStatus(err, http.StatusConflict):
+			if !created {
 				continue
 			}
-			return placement, err
+			a.pods.logger.Info("pool worker created", "pool", request.Pool.Name, "slot", request.Slot, "pod", placement.Pod)
+			return placement, nil
 		case err != nil:
 			return placement, err
 		}
@@ -103,43 +100,38 @@ func (a *poolActivities) StartWorker(ctx context.Context, request domain.PoolWor
 	return placement, fmt.Errorf("start the pool worker %s: its pod kept changing", placement.Pod)
 }
 
-// renderWorker makes a worker's pod from the template and the pool's changes
-// to it.
-func (p *Pods) renderWorker(request domain.PoolWorkerRequest, placement domain.PoolPlacement) (map[string]any, error) {
-	pod, container, err := p.template()
-	if err != nil {
-		return nil, err
-	}
-	metadata := namePod(pod, placement.Pod)
-	labels := object(metadata, "labels")
-	labels[LabelManaged] = "true"
-	labels[LabelPool] = request.Pool.Name
-	labels[LabelWorker] = strconv.Itoa(request.Slot)
-	setEnv(container, map[string]string{
-		EnvPool: request.Pool.Name, EnvWorker: strconv.Itoa(request.Slot), EnvTaskQueue: placement.TaskQueue,
-	})
-	if image := request.Pool.Pod.Image; image != "" {
-		container["image"] = image
-	}
-	if err := replaceEnv(container, request.Pool.Pod.Env); err != nil {
-		return nil, fmt.Errorf("pool %s: %w", request.Pool.Name, err)
-	}
-	if request.Pool.Pod.NoSnapshots {
-		dropSnapshots(container)
-	}
-	if len(request.Pool.Pod.Requests) > 0 || len(request.Pool.Pod.Limits) > 0 {
-		resources := object(container, "resources")
-		for field, values := range map[string]map[string]string{"requests": request.Pool.Pod.Requests, "limits": request.Pool.Pod.Limits} {
-			if len(values) == 0 {
-				continue
+// workerPodSpec builds the podSpec for a pool worker pod.
+func workerPodSpec(request domain.PoolWorkerRequest, placement domain.PoolPlacement) podSpec {
+	slot := strconv.Itoa(request.Slot)
+	return podSpec{
+		name:   placement.Pod,
+		labels: map[string]string{LabelPool: request.Pool.Name, LabelWorker: slot},
+		env:    map[string]string{EnvPool: request.Pool.Name, EnvWorker: slot, EnvTaskQueue: placement.TaskQueue},
+		customize: func(container map[string]any) error {
+			if image := request.Pool.Pod.Image; image != "" {
+				container["image"] = image
 			}
-			target := object(resources, field)
-			for name, quantity := range values {
-				target[name] = quantity
+			if err := replaceEnv(container, request.Pool.Pod.Env); err != nil {
+				return fmt.Errorf("pool %s: %w", request.Pool.Name, err)
 			}
-		}
+			if request.Pool.Pod.NoSnapshots {
+				dropSnapshots(container)
+			}
+			if len(request.Pool.Pod.Requests) > 0 || len(request.Pool.Pod.Limits) > 0 {
+				resources := object(container, "resources")
+				for field, values := range map[string]map[string]string{"requests": request.Pool.Pod.Requests, "limits": request.Pool.Pod.Limits} {
+					if len(values) == 0 {
+						continue
+					}
+					target := object(resources, field)
+					for name, quantity := range values {
+						target[name] = quantity
+					}
+				}
+			}
+			return nil
+		},
 	}
-	return pod, nil
 }
 
 // snapshotFlag starts every command line flag and environment variable of
@@ -298,27 +290,6 @@ func (a *poolActivities) Check(ctx context.Context, request domain.PoolCheckRequ
 	return result, nil
 }
 
-// beats records a heartbeat every ten seconds until the returned function is
-// called.
-func beats(ctx context.Context) func() {
-	done := make(chan struct{})
-	stopped := make(chan struct{})
-	go func() {
-		defer close(stopped)
-		ticker := time.NewTicker(10 * time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ticker.C:
-				activity.RecordHeartbeat(ctx)
-			case <-done:
-				return
-			}
-		}
-	}()
-	return func() { close(done); <-stopped }
-}
-
 // poolAskEvery is how often a session that waits for room asks its pool
 // again, and poolAskFailures how many asks in a row may fail before the
 // activity does. Variables so that a test can shorten them.
@@ -346,7 +317,7 @@ func (a *poolActivities) PlaceSession(ctx context.Context, request domain.PlaceR
 	if request.Session == "" || request.Attempt == "" {
 		return placement, refusedRequest(errors.New("place a session: the session and the attempt are required"))
 	}
-	defer beats(ctx)()
+	defer util.StartHeartbeat(ctx, 10*time.Second, func() { activity.RecordHeartbeat(ctx) })()
 	failures := 0
 	for ask := 0; ; ask++ {
 		answer, err := a.askPool(ctx, request, request.Attempt+"-"+strconv.Itoa(ask)+"-"+strconv.FormatInt(time.Now().UnixNano(), 36))
