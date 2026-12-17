@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -41,6 +40,7 @@ type fakePool struct {
 	t         *testing.T
 	temporal  client.Client
 	binary    string
+	poolName  string
 	snapshots p7.SnapshotStore
 
 	mu      sync.Mutex
@@ -71,7 +71,7 @@ func (f *fakePool) place(_ context.Context, request domain.PlaceRequest) (domain
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if slot, ok := f.placed[request.Session]; ok && f.workers[slot] != nil {
-		return domain.PoolPlacement{Worker: slot, Pod: domain.PoolPodName(testPool, slot), TaskQueue: domain.PoolQueue(testPool, slot)}, nil
+		return domain.PoolPlacement{Worker: slot, Pod: domain.PoolPodName(f.poolName, slot), TaskQueue: domain.PoolQueue(f.poolName, slot)}, nil
 	}
 	delete(f.placed, request.Session)
 	chosen := 0
@@ -92,8 +92,8 @@ func (f *fakePool) place(_ context.Context, request domain.PlaceRequest) (domain
 				return domain.PoolPlacement{}, err
 			}
 			config := f.snapshots
-			config.Prefix = domain.PoolSnapshotPrefix(config.Prefix, testPool)
-			core, err := coreworker.New(coreworker.Config{TaskQueue: domain.PoolQueue(testPool, slot), Snapshots: config},
+			config.Prefix = domain.PoolSnapshotPrefix(config.Prefix, f.poolName)
+			core, err := coreworker.New(coreworker.Config{TaskQueue: domain.PoolQueue(f.poolName, slot), Snapshots: config},
 				f.temporal, coreworker.NewSessions(manager), slog.New(slog.DiscardHandler))
 			if err != nil {
 				return domain.PoolPlacement{}, err
@@ -109,7 +109,7 @@ func (f *fakePool) place(_ context.Context, request domain.PlaceRequest) (domain
 	}
 	f.placed[request.Session] = chosen
 	f.history = append(f.history, fmt.Sprintf("%s=%d", request.Session, chosen))
-	return domain.PoolPlacement{Worker: chosen, Pod: domain.PoolPodName(testPool, chosen), TaskQueue: domain.PoolQueue(testPool, chosen)}, nil
+	return domain.PoolPlacement{Worker: chosen, Pod: domain.PoolPodName(f.poolName, chosen), TaskQueue: domain.PoolQueue(f.poolName, chosen)}, nil
 }
 
 func (f *fakePool) release(_ context.Context, request domain.ReleaseRequest) error {
@@ -147,12 +147,13 @@ func (f *fakePool) lose(slot int) {
 
 // poolMemoryWorkflow opens a session in the pool, writes a file with a turn,
 // waits for the signal "go", asks what the agent remembers, and closes.
-func poolMemoryWorkflow(ctx workflow.Context, content string) (string, error) {
+func poolMemoryWorkflow(ctx workflow.Context, poolName, content string) (string, error) {
 	var turns int
 	if err := workflow.SetQueryHandler(ctx, "turns", func() (int, error) { return turns, nil }); err != nil {
 		return "", err
 	}
 	pool := testPoolSpec()
+	pool.Name = poolName
 	session, err := p7.OpenSession(ctx, p7.SessionSpec{Placement: p7.Placement{Backend: p7.BackendKubernetes}, Pool: &pool})
 	if err != nil {
 		return "", err
@@ -175,37 +176,36 @@ func poolMemoryWorkflow(ctx workflow.Context, content string) (string, error) {
 // snapshot, and not the other session's. Closing gives back the place and
 // deletes the snapshot.
 func TestSessionsOfAPoolAreRecoveredOnAnotherWorker(t *testing.T) {
-	temporalCLI, err := exec.LookPath("temporal")
-	if err != nil {
-		t.Skip("the temporal CLI is not on PATH")
-	}
+	server := sharedTemporal(t)
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer p7.SetPodLostAfter(3 * time.Second)()
+	defer p7.SetPodLostAfter(time.Second)()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
-	server, err := testsuite.StartDevServer(ctx, testsuite.DevServerOptions{
-		ExistingPath: temporalCLI, LogLevel: "error", Stdout: os.Stderr, Stderr: os.Stderr,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = server.Stop() })
 	t.Setenv("AWS_ACCESS_KEY_ID", "test-key")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "test-secret")
 	s3 := snapshottest.Start(t)
 	temporalClient := server.Client()
+	poolName := fmt.Sprintf("pool%08d", stackSeq.Add(1))
 
 	pool := &fakePool{
-		t: t, temporal: temporalClient, binary: binary, workers: map[int]*fakeWorker{}, dead: map[int]bool{}, placed: map[string]int{},
+		t: t, temporal: temporalClient, binary: binary, poolName: poolName,
+		workers: map[int]*fakeWorker{}, dead: map[int]bool{}, placed: map[string]int{},
 		snapshots: p7.SnapshotStore{Endpoint: s3.URL, Bucket: snapshottest.Bucket, Prefix: "p7/sessions", PathStyle: true},
 	}
 	t.Cleanup(func() {
-		for slot := range pool.workers {
-			pool.workers[slot].core.Stop()
-			_ = os.RemoveAll(pool.workers[slot].root)
+		pool.mu.Lock()
+		workers := make([]*fakeWorker, 0, len(pool.workers))
+		for slot, w := range pool.workers {
+			workers = append(workers, w)
+			delete(pool.workers, slot)
+		}
+		pool.mu.Unlock()
+		for _, w := range workers {
+			w.core.Stop()
+			_ = os.RemoveAll(w.root)
 		}
 	})
 	backend := worker.New(temporalClient, domain.KubernetesQueue, worker.Options{})
@@ -216,7 +216,8 @@ func TestSessionsOfAPoolAreRecoveredOnAnotherWorker(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(backend.Stop)
-	consumer, err := p7.NewWorker(p7.WorkerConfig{TaskQueue: "consumer", TemporalAddress: server.FrontendHostPort()})
+	queue := uniqueID("consumer")
+	consumer, err := p7.NewWorker(p7.WorkerConfig{TaskQueue: queue, TemporalAddress: server.FrontendHostPort()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,21 +227,23 @@ func TestSessionsOfAPoolAreRecoveredOnAnotherWorker(t *testing.T) {
 	}
 	t.Cleanup(consumer.Stop)
 
+	wfPrefix := uniqueID("pool")
 	runs := map[string]client.WorkflowRun{}
 	for _, content := range []string{"alpha", "beta"} {
-		runs[content], err = temporalClient.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: "pool-" + content, TaskQueue: "consumer"}, "pool-memory", content)
+		runs[content], err = temporalClient.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: wfPrefix + "-" + content, TaskQueue: queue}, "pool-memory", poolName, content)
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	for content := range runs {
+	for content, run := range runs {
 		for turns := 0; turns < 1; {
-			response, err := temporalClient.QueryWorkflow(ctx, "pool-"+content, "", "turns")
+			response, err := temporalClient.QueryWorkflow(ctx, run.GetID(), "", "turns")
 			if err == nil {
 				_ = response.Get(&turns)
 			}
 			time.Sleep(100 * time.Millisecond)
 		}
+		_ = content
 	}
 	pool.mu.Lock()
 	if len(pool.workers) != 1 || len(pool.placed) != 2 || len(pool.history) != 2 {
@@ -249,8 +252,8 @@ func TestSessionsOfAPoolAreRecoveredOnAnotherWorker(t *testing.T) {
 	pool.mu.Unlock()
 
 	pool.lose(1)
-	for content := range runs {
-		if err := temporalClient.SignalWorkflow(ctx, "pool-"+content, "", "go", nil); err != nil {
+	for _, run := range runs {
+		if err := temporalClient.SignalWorkflow(ctx, run.GetID(), "", "go", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -259,7 +262,7 @@ func TestSessionsOfAPoolAreRecoveredOnAnotherWorker(t *testing.T) {
 		if err := run.Get(ctx, &reply); err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"loaded=true", "history=write note.txt " + content + "|", "note.txt=" + content, "queue=" + domain.PoolQueue(testPool, 2)} {
+		for _, want := range []string{"loaded=true", "history=write note.txt " + content + "|", "note.txt=" + content, "queue=" + domain.PoolQueue(poolName, 2)} {
 			if !strings.Contains(reply, want) {
 				t.Errorf("session %s: the agent said %q, want it to contain %q", content, reply, want)
 			}
@@ -276,7 +279,7 @@ func TestSessionsOfAPoolAreRecoveredOnAnotherWorker(t *testing.T) {
 	}
 	// Closed sessions have no snapshot left.
 	config := pool.snapshots
-	config.Prefix = domain.PoolSnapshotPrefix(config.Prefix, testPool)
+	config.Prefix = domain.PoolSnapshotPrefix(config.Prefix, poolName)
 	store, err := snapshot.New(config, nil)
 	if err != nil {
 		t.Fatal(err)

@@ -19,10 +19,14 @@ import (
 	"github.com/gfx-labs/protocol7/pkg/execution/snapshot/snapshottest"
 )
 
+func openStore(t *testing.T, exclude ...string) (*Store, *snapshottest.Server) {
+	t.Helper()
+	fake := snapshottest.Open(t)
+	return newStore(t, fake, exclude...), fake
+}
+
 func newStore(t *testing.T, fake *snapshottest.Server, exclude ...string) *Store {
 	t.Helper()
-	t.Setenv("AWS_ACCESS_KEY_ID", "test")
-	t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
 	store, err := New(Config{Endpoint: fake.URL, Bucket: snapshottest.Bucket, Prefix: "p7/", PathStyle: true, Exclude: exclude}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -53,8 +57,7 @@ func read(t *testing.T, path string) string {
 }
 
 func TestARoundTripKeepsModesLinksAndTimes(t *testing.T) {
-	fake := snapshottest.Start(t)
-	store := newStore(t, fake, "node_modules", "work/target")
+	store, fake := openStore(t, "node_modules", "work/target")
 	ctx := context.Background()
 	root := filepath.Join(t.TempDir(), "session")
 	long := strings.Repeat("d", 120)
@@ -146,8 +149,7 @@ func TestARoundTripKeepsModesLinksAndTimes(t *testing.T) {
 }
 
 func TestAnUnchangedTreeIsNotUploadedAgain(t *testing.T) {
-	fake := snapshottest.Start(t)
-	store := newStore(t, fake)
+	store, fake := openStore(t)
 	ctx := context.Background()
 	root := filepath.Join(t.TempDir(), "session")
 	write(t, filepath.Join(root, "work/a"), "one", 0o644)
@@ -173,8 +175,7 @@ func TestAnUnchangedTreeIsNotUploadedAgain(t *testing.T) {
 }
 
 func TestAFailedUploadKeepsThePreviousSnapshot(t *testing.T) {
-	fake := snapshottest.Start(t)
-	store := newStore(t, fake)
+	store, fake := openStore(t)
 	ctx := context.Background()
 	root := filepath.Join(t.TempDir(), "session")
 	write(t, filepath.Join(root, "work/a"), "old", 0o644)
@@ -204,7 +205,7 @@ func TestAFailedUploadKeepsThePreviousSnapshot(t *testing.T) {
 }
 
 func TestRestoreWithNoSnapshotDoesNothing(t *testing.T) {
-	store := newStore(t, snapshottest.Start(t))
+	store, _ := openStore(t)
 	dest := filepath.Join(t.TempDir(), "dir")
 	write(t, filepath.Join(dest, "keep"), "k", 0o644)
 	found, err := store.Restore(context.Background(), "none", dest, nil)
@@ -217,8 +218,7 @@ func TestRestoreWithNoSnapshotDoesNothing(t *testing.T) {
 }
 
 func TestADamagedSnapshotLeavesTheDirectoryAlone(t *testing.T) {
-	fake := snapshottest.Start(t)
-	store := newStore(t, fake)
+	store, _ := openStore(t)
 	ctx := context.Background()
 	root := filepath.Join(t.TempDir(), "session")
 	write(t, filepath.Join(root, "work/big"), strings.Repeat("0123456789", 100000), 0o644)
@@ -255,7 +255,7 @@ func TestADamagedSnapshotLeavesTheDirectoryAlone(t *testing.T) {
 }
 
 func TestDeleteRemovesTheSnapshot(t *testing.T) {
-	store := newStore(t, snapshottest.Start(t))
+	store, _ := openStore(t)
 	ctx := context.Background()
 	root := filepath.Join(t.TempDir(), "session")
 	write(t, filepath.Join(root, "a"), "a", 0o644)
@@ -416,8 +416,7 @@ func TestALargeSnapshotIsUploadedInParts(t *testing.T) {
 	if testing.Short() {
 		t.Skip("writes 40 MB")
 	}
-	fake := snapshottest.Start(t)
-	store := newStore(t, fake)
+	store, _ := openStore(t)
 	ctx := context.Background()
 	root := filepath.Join(t.TempDir(), "session")
 	// Random, so that compression does not make it small.

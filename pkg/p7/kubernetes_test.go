@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"os"
-	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -12,7 +11,6 @@ import (
 
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
-	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
@@ -35,6 +33,7 @@ type fakePods struct {
 	workers map[string]*coreworker.Worker
 	started []domain.PodRequest
 	deleted []string
+	stopWG  sync.WaitGroup
 }
 
 func (f *fakePods) start(_ context.Context, request domain.PodRequest) (domain.PodHandle, error) {
@@ -73,7 +72,11 @@ func (f *fakePods) delete(_ context.Context, request domain.PodRequest) error {
 	if core := f.workers[key]; core != nil {
 		// Stopping waits for running activities, among them this close's
 		// caller's, so it runs apart.
-		go core.Stop()
+		f.stopWG.Add(1)
+		go func() {
+			defer f.stopWG.Done()
+			core.Stop()
+		}()
 		delete(f.workers, key)
 	}
 	return nil
@@ -83,11 +86,26 @@ func (f *fakePods) delete(_ context.Context, request domain.PodRequest) error {
 // drain or a person removed.
 func (f *fakePods) lose(session string) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	if core := f.workers[session]; core != nil {
-		go core.Stop()
-		delete(f.workers, session)
+	core := f.workers[session]
+	delete(f.workers, session)
+	f.mu.Unlock()
+	if core != nil {
+		core.Stop()
 	}
+}
+
+func (f *fakePods) stopAll() {
+	f.mu.Lock()
+	remaining := make([]*coreworker.Worker, 0, len(f.workers))
+	for key, core := range f.workers {
+		remaining = append(remaining, core)
+		delete(f.workers, key)
+	}
+	f.mu.Unlock()
+	for _, core := range remaining {
+		core.Stop()
+	}
+	f.stopWG.Wait()
 }
 
 // twoTurnsWorkflow runs a turn, waits for the signal "again", and runs a
@@ -144,30 +162,17 @@ func kubernetesWorkflow(ctx workflow.Context, prompt string) (string, error) {
 // worker in its own pod, on the session's own queue, and closing deletes
 // the pod. The pod's owner is the workflow that opened it.
 func TestAKubernetesSessionRunsInItsOwnPod(t *testing.T) {
-	temporalCLI, err := exec.LookPath("temporal")
-	if err != nil {
-		t.Skip("the temporal CLI is not on PATH")
-	}
+	server := sharedTemporal(t)
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	server, err := testsuite.StartDevServer(ctx, testsuite.DevServerOptions{
-		ExistingPath: temporalCLI, LogLevel: "error", Stdout: os.Stderr, Stderr: os.Stderr,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = server.Stop() })
 	temporalClient := server.Client()
-	root, err := os.MkdirTemp("", "p7")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	root := shortDir(t)
 
 	pods := &fakePods{t: t, temporal: temporalClient, binary: binary, root: root, workers: map[string]*coreworker.Worker{}}
+	t.Cleanup(pods.stopAll)
 	backend := worker.New(temporalClient, domain.KubernetesQueue, worker.Options{})
 	backend.RegisterActivityWithOptions(pods.start, activity.RegisterOptions{Name: domain.ActivityStartSessionPod})
 	backend.RegisterActivityWithOptions(pods.delete, activity.RegisterOptions{Name: domain.ActivityDeleteSessionPod})
@@ -176,7 +181,8 @@ func TestAKubernetesSessionRunsInItsOwnPod(t *testing.T) {
 	}
 	t.Cleanup(backend.Stop)
 
-	consumer, err := p7.NewWorker(p7.WorkerConfig{TaskQueue: "consumer", TemporalAddress: server.FrontendHostPort()})
+	queue := uniqueID("consumer")
+	consumer, err := p7.NewWorker(p7.WorkerConfig{TaskQueue: queue, TemporalAddress: server.FrontendHostPort()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +194,8 @@ func TestAKubernetesSessionRunsInItsOwnPod(t *testing.T) {
 
 	runCtx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	run, err := temporalClient.ExecuteWorkflow(runCtx, client.StartWorkflowOptions{ID: "owner-1", TaskQueue: "consumer"}, "kubernetes", "echo hi")
+	ownerID := uniqueID("owner")
+	run, err := temporalClient.ExecuteWorkflow(runCtx, client.StartWorkflowOptions{ID: ownerID, TaskQueue: queue}, "kubernetes", "echo hi")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,40 +208,27 @@ func TestAKubernetesSessionRunsInItsOwnPod(t *testing.T) {
 	}
 	pods.mu.Lock()
 	defer pods.mu.Unlock()
-	if len(pods.started) != 1 || pods.started[0].Owner != "owner-1" || pods.started[0].OpenTimeout != 15*time.Minute ||
+	if len(pods.started) != 1 || pods.started[0].Owner != ownerID || pods.started[0].OpenTimeout != 15*time.Minute ||
 		len(pods.deleted) != 1 || pods.deleted[0] != pods.started[0].Session {
-		t.Errorf("started %+v and deleted %v, want one pod owned by owner-1 with the default open timeout, deleted on close", pods.started, pods.deleted)
+		t.Errorf("started %+v and deleted %v, want one pod owned by %s with the default open timeout, deleted on close", pods.started, pods.deleted, ownerID)
 	}
 }
 
 // A session whose pod is deleted goes on in a new pod: the turn that finds
 // nobody on the session's queue makes the pod again, and runs in it.
 func TestALostPodIsMadeAgain(t *testing.T) {
-	temporalCLI, err := exec.LookPath("temporal")
-	if err != nil {
-		t.Skip("the temporal CLI is not on PATH")
-	}
+	server := sharedTemporal(t)
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer p7.SetPodLostAfter(3 * time.Second)()
+	defer p7.SetPodLostAfter(time.Second)()
 	ctx := t.Context()
-	server, err := testsuite.StartDevServer(ctx, testsuite.DevServerOptions{
-		ExistingPath: temporalCLI, LogLevel: "error", Stdout: os.Stderr, Stderr: os.Stderr,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = server.Stop() })
 	temporalClient := server.Client()
-	root, err := os.MkdirTemp("", "p7")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	root := shortDir(t)
 
 	pods := &fakePods{t: t, temporal: temporalClient, binary: binary, root: root, workers: map[string]*coreworker.Worker{}}
+	t.Cleanup(pods.stopAll)
 	backend := worker.New(temporalClient, domain.KubernetesQueue, worker.Options{})
 	backend.RegisterActivityWithOptions(pods.start, activity.RegisterOptions{Name: domain.ActivityStartSessionPod})
 	backend.RegisterActivityWithOptions(pods.delete, activity.RegisterOptions{Name: domain.ActivityDeleteSessionPod})
@@ -243,7 +237,8 @@ func TestALostPodIsMadeAgain(t *testing.T) {
 	}
 	t.Cleanup(backend.Stop)
 
-	consumer, err := p7.NewWorker(p7.WorkerConfig{TaskQueue: "consumer", TemporalAddress: server.FrontendHostPort()})
+	queue := uniqueID("consumer")
+	consumer, err := p7.NewWorker(p7.WorkerConfig{TaskQueue: queue, TemporalAddress: server.FrontendHostPort()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +250,8 @@ func TestALostPodIsMadeAgain(t *testing.T) {
 
 	runCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	run, err := temporalClient.ExecuteWorkflow(runCtx, client.StartWorkflowOptions{ID: "owner-lost", TaskQueue: "consumer"}, "two-turns")
+	ownerID := uniqueID("owner-lost")
+	run, err := temporalClient.ExecuteWorkflow(runCtx, client.StartWorkflowOptions{ID: ownerID, TaskQueue: queue}, "two-turns")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +260,7 @@ func TestALostPodIsMadeAgain(t *testing.T) {
 		select {
 		case <-runCtx.Done():
 			t.Fatal("the first turn did not end")
-		case <-time.After(200 * time.Millisecond):
+		case <-time.After(100 * time.Millisecond):
 		}
 		var replies []string
 		if value, err := temporalClient.QueryWorkflow(runCtx, run.GetID(), "", "turns"); err == nil {
@@ -291,8 +287,8 @@ func TestALostPodIsMadeAgain(t *testing.T) {
 	}
 	pods.mu.Lock()
 	defer pods.mu.Unlock()
-	if len(pods.started) < 2 || pods.started[1].Session != session || pods.started[1].Owner != "owner-lost" {
-		t.Errorf("started %+v, want the pod of session %s made again for owner-lost", pods.started, session)
+	if len(pods.started) < 2 || pods.started[1].Session != session || pods.started[1].Owner != ownerID {
+		t.Errorf("started %+v, want the pod of session %s made again for %s", pods.started, session, ownerID)
 	}
 	if len(pods.deleted) != 1 {
 		t.Errorf("deleted %v, want the pod deleted once, on close", pods.deleted)

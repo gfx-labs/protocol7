@@ -137,8 +137,6 @@ func TestIsPinRewrite(t *testing.T) {
 		"a removed file": {with(func(m map[string]string) { delete(m, "kubernetes/other.yaml"); m["kubernetes/new.yaml"] = "a: b\n" }), false},
 		"an unmarked image": {with(func(m map[string]string) {
 			m["kubernetes/other.yaml"] = "image: ghcr.io/x/y@" + digest + "\n"
-			before := maps.Clone(m)
-			_ = before
 		}), false},
 		"a marker outside kubernetes": {with(func(m map[string]string) { m["docs/app.yaml"] = manifest("ghcr.io", digest) }), false},
 	} {

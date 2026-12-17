@@ -3,7 +3,6 @@ package session_test
 import (
 	"context"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 
@@ -35,32 +34,8 @@ func (p *permissionCaller) CallPermission(_ context.Context, owner, _ string, re
 // with none.
 func permissionAnswer(t *testing.T, caller session.ToolCaller, request domain.SessionRequest, command string) string {
 	t.Helper()
-	binary, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	root, err := os.MkdirTemp("", "p7")
-	if err != nil {
-		t.Fatal(err)
-	}
-	manager, err := session.NewManager(session.Config{
-		Root: root, ShimBinary: binary, Tools: caller,
-		Harness: session.Harness{Command: binary, Env: []string{agentLogEnv + "=" + root + "/agent.log"}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := manager.Close(context.Background(), domain.CloseRequest{Session: "s1"}); err != nil {
-			t.Errorf("close: %v", err)
-		}
-		_ = os.RemoveAll(root)
-	})
-	request.ID = "s1"
-	if _, err := manager.Open(t.Context(), request); err != nil {
-		t.Fatal(err)
-	}
-	result, err := manager.RunTurn(t.Context(), domain.TurnRequest{Session: "s1", Turn: "t1", Prompt: "ask " + command}, session.TurnControl{})
+	f := openSession(t, request, func(config *session.Config) { config.Tools = caller })
+	result, err := f.turn(t.Context(), "t1", "ask "+command, session.TurnControl{})
 	if err != nil {
 		t.Fatal(err)
 	}
