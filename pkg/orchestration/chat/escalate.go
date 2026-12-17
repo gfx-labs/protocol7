@@ -3,13 +3,10 @@ package chat
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
-	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/sdk/workflow"
 
-	"github.com/gfx-labs/protocol7/pkg/domain/navi"
 	"github.com/gfx-labs/protocol7/pkg/p7"
 )
 
@@ -52,16 +49,14 @@ func EscalatedText(id string) string {
 // its ID. The escalation is a workflow of its own: it outlives a turn, and a
 // continue-as-new of the chat, and tells the chat by signal.
 func raiseEscalation(ctx workflow.Context, state *State, request *EscalationRequest) (string, error) {
-	request.Need, request.Why = strings.TrimSpace(request.Need), strings.TrimSpace(request.Why)
-	request.Tried, request.Next = strings.TrimSpace(request.Tried), strings.TrimSpace(request.Next)
-	if err := validateEscalation(request); err != nil {
+	if err := trimAndValidateAsk("an escalation", EscalationFieldLimit, &request.Need, &request.Why, &request.Tried, &request.Next); err != nil {
 		return "", err
 	}
 	if state.Request.Handler {
 		return "", fmt.Errorf("the escalation handler does not escalate to itself: forward the escalation instead")
 	}
-	if state.Closing || openEscalations(state) >= MaxOpenEscalations || len(state.Escalations) >= MaxEscalations {
-		return "", fmt.Errorf("the chat is closing, or it has %d escalations waiting or has raised %d", MaxOpenEscalations, MaxEscalations)
+	if err := checkAskQuota(state, openEscalations(state), len(state.Escalations), MaxOpenEscalations, MaxEscalations, "escalations", "raised"); err != nil {
+		return "", err
 	}
 	id, err := NewID(ctx)
 	if err != nil {
@@ -73,46 +68,25 @@ func raiseEscalation(ctx workflow.Context, state *State, request *EscalationRequ
 		Host: state.Request.Host, Backend: state.Request.Backend, Model: state.Request.Model, Models: state.Request.Models,
 		Repositories: state.Request.Repositories, Restricted: state.Request.Restricted, Scope: InheritScope(state.Request.Scope, nil),
 	}
-	if request.Title == "" {
-		request.Title = oneLine(request.Need, 72)
-	}
+	request.Title = defaultTitle(request.Title, request.Need)
 	if err := startEscalation(ctx, request); err != nil {
 		return "", err
 	}
 	ref := &EscalationRef{Id: id, Title: request.Title, Status: EscalationOpen}
 	state.Escalations = append(state.Escalations, ref)
-	if state.Status == StatusIdle {
-		state.Status = StatusEscalated
-	}
+	refreshIdleStatus(state)
 	// An owner that works for the chat, such as an issue's workflow, hears of
 	// it at once and not when the turn ends.
 	report(ctx, *state, &Report{ChatId: state.Request.Id, Escalation: ref})
 	return id, nil
 }
 
-// withdrawEscalations asks the escalations that still wait to end, because
-// the chat does.
-func withdrawEscalations(ctx workflow.Context, state *State) {
-	for _, ref := range state.Escalations {
-		if navi.EscalationWaiting(ref.Status) {
-			WithdrawEscalation(ctx, ref.Id)
-		}
-	}
-}
-
 // startEscalation starts the escalation's workflow, which is not its
 // parent's child in its lifetime: it keeps waiting when the chat continues as
 // new, and its owner cancels it when it ends.
 func startEscalation(ctx workflow.Context, request *EscalationRequest) error {
-	childCtx := workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
-		WorkflowID: EscalationWorkflowID(request.Id), TaskQueue: TaskQueue,
-		ParentClosePolicy:        enumspb.PARENT_CLOSE_POLICY_ABANDON,
-		TypedSearchAttributes:    EscalationSearchAttributes(request),
-		Memo:                     EscalationMemo(request),
-		WorkflowExecutionTimeout: escalationExpiry,
-	})
-	future := workflow.ExecuteChildWorkflow(childCtx, EscalationWorkflowName, &EscalationState{Request: request})
-	return future.GetChildWorkflowExecution().Get(ctx, nil)
+	return startAskWorkflow(ctx, EscalationWorkflowID(request.Id), EscalationWorkflowName,
+		EscalationSearchAttributes(request), EscalationMemo(request), escalationExpiry, &EscalationState{Request: request})
 }
 
 // RaiseEscalation is how a workflow that is no chat asks a person for
@@ -126,9 +100,7 @@ func startEscalation(ctx workflow.Context, request *EscalationRequest) error {
 // that signal's channel and reads the notices. The request needs a Need and a
 // Why. Its ID, Notify and PersonOnly are set here.
 func RaiseEscalation(ctx workflow.Context, request *EscalationRequest) (string, error) {
-	request.Need, request.Why = strings.TrimSpace(request.Need), strings.TrimSpace(request.Why)
-	request.Tried, request.Next = strings.TrimSpace(request.Tried), strings.TrimSpace(request.Next)
-	if err := validateEscalation(request); err != nil {
+	if err := trimAndValidateAsk("an escalation", EscalationFieldLimit, &request.Need, &request.Why, &request.Tried, &request.Next); err != nil {
 		return "", err
 	}
 	id, err := NewID(ctx)
@@ -137,9 +109,7 @@ func RaiseEscalation(ctx workflow.Context, request *EscalationRequest) (string, 
 	}
 	request.Id, request.Chat = id, ""
 	request.Notify, request.PersonOnly = workflow.GetInfo(ctx).WorkflowExecution.ID, true
-	if request.Title == "" {
-		request.Title = oneLine(request.Need, 72)
-	}
+	request.Title = defaultTitle(request.Title, request.Need)
 	if err := startEscalation(ctx, request); err != nil {
 		return "", err
 	}

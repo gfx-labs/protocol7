@@ -108,17 +108,31 @@ func (a *Activities) allowed(repository, pkg string) error {
 	return temporal.NewNonRetryableApplicationError(err.Error(), ErrorNotAllowed, err)
 }
 
+func cleanInputs(inputs []string) []string {
+	cleaned := make([]string, len(inputs))
+	for i, input := range inputs {
+		cleaned[i] = strings.Trim(path.Clean(input), "/")
+	}
+	return cleaned
+}
+
+func matchesAnyInput(file string, cleanedInputs []string) bool {
+	for _, input := range cleanedInputs {
+		if file == input || strings.HasPrefix(file, input+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // InputsKey is the SHA-256 of the sorted (path, object ID) pairs of the tree
 // entries under the input paths.
 func InputsKey(tree map[string]string, inputs []string) string {
+	cleaned := cleanInputs(inputs)
 	var lines []string
 	for file, object := range tree {
-		for _, input := range inputs {
-			input = strings.Trim(path.Clean(input), "/")
-			if file == input || strings.HasPrefix(file, input+"/") {
-				lines = append(lines, file+"\x00"+object)
-				break
-			}
+		if matchesAnyInput(file, cleaned) {
+			lines = append(lines, file+"\x00"+object)
 		}
 	}
 	sort.Strings(lines)

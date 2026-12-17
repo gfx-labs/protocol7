@@ -101,14 +101,12 @@ func (h PushHandler) touchesInputs(push PushEvent) bool {
 	if len(push.Commits) == 0 {
 		return true
 	}
+	cleaned := cleanInputs(h.Inputs)
 	for _, commit := range push.Commits {
 		for _, files := range [][]string{commit.Added, commit.Removed, commit.Modified} {
 			for _, file := range files {
-				for _, input := range h.Inputs {
-					input = strings.Trim(input, "/")
-					if file == input || strings.HasPrefix(file, input+"/") {
-						return true
-					}
+				if matchesAnyInput(file, cleaned) {
+					return true
 				}
 			}
 		}

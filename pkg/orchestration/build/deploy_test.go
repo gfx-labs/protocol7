@@ -131,6 +131,8 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(value)
 	}
 	switch {
+	case r.Method == "GET" && path == "":
+		reply(200, map[string]string{"default_branch": "main"})
 	case r.Method == "GET" && strings.HasPrefix(path, "/git/commits/"):
 		commit, ok := f.commits[strings.TrimPrefix(path, "/git/commits/")]
 		if !ok {
@@ -216,6 +218,15 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		number, _ := strconv.Atoi(strings.TrimPrefix(path, "/pulls/"))
 		f.pulls[number-1].State = body["state"].(string)
 		reply(200, f.pulls[number-1])
+	case r.Method == "GET" && strings.HasPrefix(path, "/pulls/"):
+		number, _ := strconv.Atoi(strings.TrimPrefix(path, "/pulls/"))
+		reply(200, f.pulls[number-1])
+	case r.Method == "PUT" && strings.HasPrefix(path, "/pulls/") && strings.HasSuffix(path, "/merge"):
+		number, _ := strconv.Atoi(strings.Split(path, "/")[2])
+		f.merged = append(f.merged, number)
+		reply(200, map[string]any{"merged": true, "message": "merged"})
+	case r.Method == "GET" && strings.HasPrefix(path, "/actions/workflows/") && strings.HasSuffix(path, "/runs"):
+		reply(200, map[string]any{"workflow_runs": []map[string]string{{"head_sha": r.URL.Query().Get("head_sha"), "event": "pull_request", "status": "completed", "conclusion": "success"}}})
 	case r.Method == "POST" && strings.HasPrefix(path, "/issues/") && strings.HasSuffix(path, "/comments"):
 		number, _ := strconv.Atoi(strings.Split(path, "/")[2])
 		f.comments[number] = append(f.comments[number], body["body"].(string))
@@ -506,5 +517,70 @@ func TestPushStartsTheDeploy(t *testing.T) {
 	handler.Deploy = true
 	if err := handler.Handle(context.Background(), "push", []byte(strings.Replace(body, "pkg/a.go", "kubernetes/app.yaml", 1))); err != nil || starter.name != nil {
 		t.Fatalf("started %v for a manifest-only push, %v", starter.name, err)
+	}
+}
+
+func TestGitHubTreeAndMergePinPull(t *testing.T) {
+	const repo = "oku-trade/oku-development"
+	fake, github := newFakeGitHub(t, repo)
+	workerManifest := func(digest string) string {
+		return "apiVersion: apps/v1\nspec:\n  image: " + registry + "/oku-trade/oku-development@" + digest + " # p7-image: worker\n"
+	}
+	base := fake.commit("base", map[string]string{
+		"kubernetes/app.yaml":    manifest(newSum),
+		"kubernetes/worker.yaml": workerManifest(oldSum),
+		"cmd/main.go":            "package main\n",
+	})
+	head := fake.commit("head", map[string]string{
+		"kubernetes/app.yaml":    manifest(newSum),
+		"kubernetes/worker.yaml": workerManifest(newSum),
+		"cmd/main.go":            "package main\n",
+	}, base)
+	codeHead := fake.commit("code-head", map[string]string{
+		"kubernetes/app.yaml":    manifest(newSum),
+		"kubernetes/worker.yaml": workerManifest(newSum),
+		"cmd/main.go":            "package main // extra\n",
+	}, base)
+
+	tree, err := build.GitHubTree(github)(context.Background(), repo, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tree) != 3 || tree["cmd/main.go"] != sha("blob:package main\n") {
+		t.Fatalf("unexpected tree %+v", tree)
+	}
+
+	builtImages := []build.Image{
+		{Name: "app", Package: "oku-trade/oku-development", Digest: newSum, Tag: "main-x-app"},
+		{Name: "worker", Package: "oku-trade/oku-development", Digest: newSum, Tag: "main-x-worker"},
+	}
+	addPull := func(headSHA, branch string) int {
+		p := &fakePull{Number: len(fake.pulls) + 1, State: "open", Head: fakeRef{Ref: branch, SHA: headSHA}, Base: fakeRef{Ref: "main", SHA: base}}
+		p.Head.Repo.FullName = repo
+		p.Base.Repo.FullName = repo
+		fake.pulls = append(fake.pulls, p)
+		return p.Number
+	}
+
+	a := activities(github)
+	// Even though kubernetes/app.yaml did not change between base and head,
+	// MergePinPull must read all manifests so PinOnly validates every image marker.
+	pinPR := addPull(head, "chat/pin-1")
+	status, err := a.MergePinPull(context.Background(), build.MergePinRequest{
+		PullRequest: build.PullRequest{BranchRequest: build.BranchRequest{Repository: repo, Branch: "chat/pin-1"}, Number: pinPR, Head: head},
+		Result:      build.Result{Commit: head, Images: builtImages},
+	})
+	if err != nil || !status.Merged || !slices.Equal(fake.merged, []int{pinPR}) {
+		t.Fatalf("pin-only PR status=%+v err=%v merged=%v", status, err, fake.merged)
+	}
+
+	// Changing a non-manifest file fails closed without merging.
+	mixedPR := addPull(codeHead, "chat/pin-2")
+	status, err = a.MergePinPull(context.Background(), build.MergePinRequest{
+		PullRequest: build.PullRequest{BranchRequest: build.BranchRequest{Repository: repo, Branch: "chat/pin-2"}, Number: mixedPR, Head: codeHead},
+		Result:      build.Result{Commit: codeHead, Images: builtImages},
+	})
+	if err != nil || status.Merged || status.Pending || !slices.Equal(fake.merged, []int{pinPR}) {
+		t.Fatalf("mixed PR status=%+v err=%v merged=%v", status, err, fake.merged)
 	}
 }

@@ -2,11 +2,9 @@ package build
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/url"
-	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -157,10 +155,7 @@ func DeployOnPush(ctx workflow.Context, request DeployRequest) (DeployResult, er
 	if err := request.Validate(); err != nil {
 		return DeployResult{}, temporal.NewNonRetryableApplicationError(err.Error(), ErrorNotAllowed, err)
 	}
-	quick := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
-		StartToCloseTimeout: 5 * time.Minute,
-		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 3},
-	})
+	quick := withPullActivityOptions(ctx)
 	var class PushClass
 	if err := workflow.ExecuteActivity(quick, ActivityClassifyPush, ClassifyRequest{Repository: request.Repository, Commit: request.Commit, Before: request.Before}).Get(ctx, &class); err != nil {
 		return DeployResult{}, err
@@ -289,7 +284,7 @@ func (a *PullActivities) ClassifyPush(ctx context.Context, request ClassifyReque
 	if base == "" {
 		return class, nil
 	}
-	before, after, err := a.changedTrees(ctx, prefix, base, request.Commit)
+	before, after, err := fetchManifestTreePair(ctx, a.GitHub, request.Repository, base, request.Commit, true)
 	if githubapi.IsStatus(err, 404) || githubapi.IsStatus(err, 422) {
 		// A forced push can leave "before" unknown to GitHub: not a pin rewrite.
 		return class, nil
@@ -299,74 +294,6 @@ func (a *PullActivities) ClassifyPush(ctx context.Context, request ClassifyReque
 	}
 	class.PinRewrite = IsPinRewrite(before, after)
 	return class, nil
-}
-
-// changedTrees is pinTrees for a diff: the YAML blobs under kubernetes/ that
-// differ are read in full, and every other entry, equal or not, is its mode,
-// type and object ID, so a push that touches few files reads few blobs.
-func (a *PullActivities) changedTrees(ctx context.Context, prefix, base, head string) (map[string]string, map[string]string, error) {
-	type entry struct{ Path, SHA, Mode, Type string }
-	list := func(commit string) (map[string]entry, error) {
-		var tree struct {
-			Truncated bool
-			Tree      []entry
-		}
-		if err := a.GitHub.Do(ctx, "GET", prefix+"/git/trees/"+commit+"?recursive=1", nil, &tree); err != nil {
-			return nil, githubapi.Settle(err)
-		}
-		if tree.Truncated {
-			return nil, fmt.Errorf("build: push tree is truncated")
-		}
-		entries := make(map[string]entry, len(tree.Tree))
-		for _, e := range tree.Tree {
-			if e.Type != "tree" {
-				entries[e.Path] = e
-			}
-		}
-		return entries, nil
-	}
-	before, err := list(base)
-	if err != nil {
-		return nil, nil, err
-	}
-	after, err := list(head)
-	if err != nil {
-		return nil, nil, err
-	}
-	read := func(e entry, other entry, ok bool) (string, error) {
-		value := e.Mode + ":" + e.Type + ":" + e.SHA
-		differs := !ok || other.SHA != e.SHA || other.Mode != e.Mode || other.Type != e.Type
-		if !differs || !strings.HasPrefix(e.Path, "kubernetes/") || (path.Ext(e.Path) != ".yaml" && path.Ext(e.Path) != ".yml") || e.Type != "blob" || e.Mode != "100644" {
-			return value, nil
-		}
-		var blob struct{ Content, Encoding string }
-		if err := a.GitHub.Do(ctx, "GET", prefix+"/git/blobs/"+e.SHA, nil, &blob); err != nil {
-			return "", githubapi.Settle(err)
-		}
-		if blob.Encoding != "base64" {
-			return "", fmt.Errorf("build: unsupported blob encoding %q", blob.Encoding)
-		}
-		content, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(blob.Content, "\n", ""))
-		return string(content), err
-	}
-	files := func(entries, others map[string]entry) (map[string]string, error) {
-		out := make(map[string]string, len(entries))
-		for name, e := range entries {
-			other, ok := others[name]
-			value, err := read(e, other, ok)
-			if err != nil {
-				return nil, err
-			}
-			out[name] = value
-		}
-		return out, nil
-	}
-	beforeFiles, err := files(before, after)
-	if err != nil {
-		return nil, nil, err
-	}
-	afterFiles, err := files(after, before)
-	return beforeFiles, afterFiles, err
 }
 
 // PlanPin decides whether the build's digests need a pull request. It needs one
@@ -386,7 +313,7 @@ func (a *PullActivities) PlanPin(ctx context.Context, request PlanRequest) (PinP
 	if head != request.Commit {
 		return PinPlan{Outcome: OutcomeSuperseded, Reason: "the branch moved on to " + head, Head: head}, nil
 	}
-	files, _, _, err := a.manifestFiles(ctx, "/repos/"+request.Repository+"/git/", request.Commit)
+	files, _, _, err := a.manifestFiles(ctx, request.Repository, request.Commit)
 	if err != nil {
 		return PinPlan{}, err
 	}
