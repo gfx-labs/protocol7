@@ -1,0 +1,508 @@
+syntax = "proto3";
+
+package navi.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "navi/v1/chat.proto";
+import "navi/v1/common.proto";
+
+option go_package = "github.com/gfx-labs/protocol7/pkg/transport/naviapi/navi/v1;naviv1";
+
+// RoomService reads and drives the rooms of one navi project. A room is a
+// long-lived conversation that several people share with one agent: a message
+// in the room opens a thread, and the agent answers in it. docs/rooms.md
+// describes the model. Message names are those of the Go types in
+// pkg/orchestration/room, which holds the workflows behind it.
+service RoomService {
+  // CreateRoom starts a room with its settings and first members.
+  rpc CreateRoom(CreateRoomRequest) returns (CreateRoomResponse) {
+    option (access) = ACCESS_MODIFY;
+  }
+  // GetRoom reads a room: its settings, members, bindings and thread index.
+  rpc GetRoom(GetRoomRequest) returns (GetRoomResponse) {
+    option (access) = ACCESS_VIEW;
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // ListRooms lists the rooms of the project.
+  rpc ListRooms(ListRoomsRequest) returns (ListRoomsResponse) {
+    option (access) = ACCESS_VIEW;
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // UpdateRoom changes a room's settings, members and bindings.
+  rpc UpdateRoom(UpdateRoomRequest) returns (UpdateRoomResponse) {
+    option (access) = ACCESS_MODIFY;
+  }
+  // PostMessage posts a message in a room, which opens a thread, or in a
+  // thread.
+  rpc PostMessage(PostMessageRequest) returns (PostMessageResponse) {
+    option (access) = ACCESS_MODIFY;
+  }
+  // EditMessage replaces the parts of a message the caller posted.
+  rpc EditMessage(EditMessageRequest) returns (EditMessageResponse) {
+    option (access) = ACCESS_MODIFY;
+  }
+  // DeleteMessage removes a message the caller posted.
+  rpc DeleteMessage(DeleteMessageRequest) returns (DeleteMessageResponse) {
+    option (access) = ACCESS_MODIFY;
+  }
+  // ForkThread opens a thread from a message of another thread.
+  rpc ForkThread(ForkThreadRequest) returns (ForkThreadResponse) {
+    option (access) = ACCESS_MODIFY;
+  }
+  // StopTurn stops the turn that a thread's agent is running. The messages
+  // that wait stay.
+  rpc StopTurn(StopTurnRequest) returns (StopTurnResponse) {
+    option (access) = ACCESS_MODIFY;
+  }
+  // ListMessages reads a page of one thread, before a cursor.
+  rpc ListMessages(ListMessagesRequest) returns (ListMessagesResponse) {
+    option (access) = ACCESS_VIEW;
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Feed streams the events of a room after a cursor.
+  rpc Feed(FeedRequest) returns (stream FeedResponse) {
+    option (access) = ACCESS_VIEW;
+  }
+}
+
+// Role is what a member may do in a room.
+enum Role {
+  ROLE_UNSPECIFIED = 0;
+  // ROLE_OWNER changes members, bindings and settings.
+  ROLE_OWNER = 1;
+  // ROLE_MEMBER posts and forks.
+  ROLE_MEMBER = 2;
+  // ROLE_VIEWER reads.
+  ROLE_VIEWER = 3;
+}
+
+// Member is one person in a room and how the agent acts for them. A
+// platform user is resolved to a member through accounts.
+message Member {
+  // login is the member's p7 login, the same one navi authenticates.
+  string login = 1;
+  string name = 2;
+  Role role = 3;
+  // accounts are the member's user IDs on each platform a gateway serves,
+  // keyed by platform: "discord": "8123...".
+  map<string, string> accounts = 4;
+  // models are the models a turn this member started may use, in the
+  // provider:account/model form of SessionSpec.Models, in order of
+  // preference. Empty uses the room's.
+  repeated string models = 5;
+  // credentials names the PDP profile the agent's tools use on this member's
+  // behalf. Empty uses the room's.
+  string credentials = 6;
+}
+
+// Binding links a room to a channel of an external platform.
+message Binding {
+  string platform = 1;
+  string channel = 2;
+}
+
+// RoomSettings are what the room's agent does for everyone.
+message RoomSettings {
+  // models are used for a turn whose member names none.
+  repeated string models = 1;
+  // credentials is the PDP profile of a turn whose member names none.
+  string credentials = 2;
+  // idle_limit is how long a thread's session is kept with no turn before it
+  // is closed. Zero is the SDK's default.
+  google.protobuf.Duration idle_limit = 3;
+  // allow_guests lets a platform user who is no member post. Their turns use
+  // the room's models and credentials.
+  bool allow_guests = 4;
+}
+
+enum AuthorKind {
+  AUTHOR_KIND_UNSPECIFIED = 0;
+  // AUTHOR_KIND_HUMAN is a member.
+  AUTHOR_KIND_HUMAN = 1;
+  // AUTHOR_KIND_GUEST is a platform user who is no member.
+  AUTHOR_KIND_GUEST = 2;
+  // AUTHOR_KIND_AGENT is a thread's agent.
+  AUTHOR_KIND_AGENT = 3;
+}
+
+// Author is who wrote a message. A request names its author by login, which
+// navi sets from the caller, or by platform and account, which a gateway
+// sets. The room resolves either to a member and stores the member's login.
+message Author {
+  AuthorKind kind = 1;
+  string login = 2;
+  string name = 3;
+  // platform and account are a user of an external platform, such as
+  // "discord" and a user ID.
+  string platform = 4;
+  string account = 5;
+  // admin is set by navi when the caller administers the project, and acts
+  // as an owner of every room in it.
+  bool admin = 6;
+}
+
+// Part is one piece of a message.
+message Part {
+  oneof part {
+    // markdown is a CommonMark subset: emphasis, code, links and lists.
+    string markdown = 1;
+    Mention mention = 2;
+    // attachment is stored in artifact storage and referenced here.
+    Attachment attachment = 3;
+    // choice is a button the agent offers, answered by PostMessage.
+    Choice choice = 4;
+  }
+}
+
+message Mention {
+  string login = 1;
+}
+
+message Attachment {
+  string name = 1;
+  string content_type = 2;
+  // artifact names the stored bytes.
+  string artifact = 3;
+  int64 size = 4;
+}
+
+message Choice {
+  string id = 1;
+  string label = 2;
+}
+
+// ExternalRef is the ID a message or thread has on one platform.
+message ExternalRef {
+  // platform is discord.
+  string platform = 1;
+  string channel = 2;
+  // thread is the platform's thread channel ID.
+  string thread = 3;
+  string message = 4;
+}
+
+// RoomMessage is one post by a member, a guest or the agent.
+message RoomMessage {
+  string id = 1;
+  string room = 2;
+  string thread = 3;
+  Author author = 4;
+  repeated Part parts = 5;
+  // quiet messages do not wake the agent. The next turn shows them as
+  // context.
+  bool quiet = 6;
+  repeated ExternalRef external = 7;
+  google.protobuf.Timestamp time = 8;
+}
+
+// ThreadOrigin says which message a thread was forked from.
+message ThreadOrigin {
+  string thread = 1;
+  string message = 2;
+}
+
+// ThreadRef is the room's index entry for one thread.
+message ThreadRef {
+  string id = 1;
+  // root is the message that opened the thread.
+  string root = 2;
+  ThreadOrigin forked_from = 3;
+  google.protobuf.Timestamp created = 4;
+}
+
+// Receipt is the first result of a post or a fork, which a retry with the
+// same client_id gets again.
+message Receipt {
+  string client_id = 1;
+  string thread = 2;
+  string message = 3;
+}
+
+// RoomState is what the room workflow keeps and what QueryRoom returns. It
+// is the workflow's input, so it is also what one run hands to the next on
+// Continue-As-New. It holds no message: the log is the event stream.
+message RoomState {
+  string id = 1;
+  string project = 2;
+  string name = 3;
+  RoomSettings settings = 4;
+  repeated Member members = 5;
+  repeated Binding bindings = 6;
+  repeated ThreadRef threads = 7;
+  // recent are the results of the latest posts and forks, for retries.
+  repeated Receipt recent = 8;
+  google.protobuf.Timestamp created = 9;
+}
+
+// Inbound is a message as the room hands it to a thread, with the identity
+// of its author resolved against the room.
+message Inbound {
+  RoomMessage message = 1;
+  // models and credentials are the author's, or the room's.
+  repeated string models = 2;
+  string credentials = 3;
+  // idle_limit is the room's.
+  google.protobuf.Duration idle_limit = 4;
+  // on_behalf_of is the login of the member whose identity the models and
+  // credentials are. It is the message's author, except for the copy that
+  // roots a fork, where it is whoever forked.
+  string on_behalf_of = 5;
+}
+
+// ThreadState is what a thread workflow keeps and what QueryThread returns.
+message ThreadState {
+  string room = 1;
+  string project = 2;
+  string id = 3;
+  // root is the message that opened the thread.
+  string root = 4;
+  ThreadOrigin forked_from = 5;
+  // queue holds the messages that wait for the next turn, quiet ones too.
+  repeated Inbound queue = 6;
+  Session session = 7;
+  // status is opening, idle, running, closing or closed.
+  string status = 8;
+  int32 turns = 9;
+  // history is the last exchanges, to brief a conversation that knows
+  // nothing of them.
+  repeated Exchange history = 10;
+  // transcript is what a fork's first conversation is briefed with: the
+  // messages of the source thread before the fork. It is cleared when the
+  // first turn has run.
+  repeated RoomMessage transcript = 11;
+  // briefed says that a conversation in the session has had a turn.
+  bool briefed = 12;
+  string error = 13;
+  google.protobuf.Timestamp last_active = 14;
+  google.protobuf.Duration idle_limit = 15;
+  string current_turn = 16;
+  // recoveries counts how often the session was lost and opened again.
+  int32 recoveries = 17;
+  // credentials is the PDP profile of the turn that runs, which the agent's
+  // tools use.
+  string credentials = 18;
+}
+
+// Transcript is the messages of a thread up to one message, which a fork is
+// briefed with.
+message Transcript {
+  // before are the thread's messages before the message, oldest first,
+  // the last ones when there are many.
+  repeated RoomMessage before = 1;
+  // message is the message itself.
+  RoomMessage message = 2;
+}
+
+// RoomEvent is one change of a room, as it is in the stream. Its id is the
+// publish message ID, so a retried publish is stored once, and a reader drops
+// an id it has applied.
+message RoomEvent {
+  string id = 1;
+  string room = 2;
+  // thread is empty for an event of the room itself.
+  string thread = 3;
+  google.protobuf.Timestamp time = 4;
+  oneof event {
+    // message_posted is a message of a member, a guest or the agent.
+    RoomMessage message_posted = 10;
+    ThreadOpened thread_opened = 11;
+    TurnStarted turn_started = 12;
+    TurnEnded turn_ended = 13;
+    // room_changed holds the room as it is after a change of its settings,
+    // members or bindings.
+    RoomChanged room_changed = 14;
+  }
+}
+
+message ThreadOpened {
+  string root = 1;
+  ThreadOrigin forked_from = 2;
+}
+
+message TurnStarted {
+  string turn = 1;
+  // messages are the IDs of the messages the turn answers, quiet ones too.
+  repeated string messages = 2;
+  // on_behalf_of is the member whose identity the turn uses.
+  string on_behalf_of = 3;
+  // models are the models the turn may use.
+  repeated string models = 4;
+}
+
+message TurnEnded {
+  string turn = 1;
+  // stop_reason is ACP's, or interrupted or failed.
+  string stop_reason = 2;
+  string error = 3;
+  // reply is the ID of the agent's message, empty when the turn ended with no
+  // text.
+  string reply = 4;
+}
+
+message RoomChanged {
+  string name = 1;
+  RoomSettings settings = 2;
+  repeated Member members = 3;
+  repeated Binding bindings = 4;
+}
+
+message CreateRoomRequest {
+  string project = 1;
+  string name = 2;
+  RoomSettings settings = 3;
+  repeated Member members = 4;
+  repeated Binding bindings = 5;
+}
+
+message CreateRoomResponse {
+  RoomState room = 1;
+}
+
+message GetRoomRequest {
+  string project = 1;
+  string room = 2;
+}
+
+message GetRoomResponse {
+  RoomState room = 1;
+}
+
+message ListRoomsRequest {
+  string project = 1;
+}
+
+message ListRoomsResponse {
+  repeated RoomState rooms = 1;
+}
+
+message UpdateRoomRequest {
+  string project = 1;
+  string room = 2;
+  // by is who asks. It must be an owner of the room, or an admin.
+  Author by = 3;
+  // name replaces the room's name when it is not empty.
+  string name = 4;
+  // settings replace the room's settings when set.
+  RoomSettings settings = 5;
+  // upsert_members add a member or replace the one with the same login.
+  repeated Member upsert_members = 6;
+  // remove_members are logins. A room keeps at least one owner.
+  repeated string remove_members = 7;
+  repeated Binding add_bindings = 8;
+  repeated Binding remove_bindings = 9;
+}
+
+message UpdateRoomResponse {
+  RoomState room = 1;
+}
+
+message PostMessageRequest {
+  string project = 1;
+  string room = 2;
+  // thread is empty for a room message, which opens a thread.
+  string thread = 3;
+  // client_id is the idempotency key, required. A retry returns the first
+  // result.
+  string client_id = 4;
+  // author is set by a gateway. navi uses the caller.
+  Author author = 5;
+  repeated Part parts = 6;
+  bool quiet = 7;
+  // external is the platform message this came from.
+  ExternalRef external = 8;
+}
+
+message PostMessageResponse {
+  string thread = 1;
+  string message = 2;
+}
+
+message EditMessageRequest {
+  string project = 1;
+  string room = 2;
+  string thread = 3;
+  string message = 4;
+  Author author = 5;
+  repeated Part parts = 6;
+}
+
+message EditMessageResponse {}
+
+message DeleteMessageRequest {
+  string project = 1;
+  string room = 2;
+  string thread = 3;
+  string message = 4;
+  Author author = 5;
+}
+
+message DeleteMessageResponse {}
+
+message ForkThreadRequest {
+  string project = 1;
+  string room = 2;
+  // thread and message say where to fork from. The new thread's root is a
+  // copy of the message.
+  string thread = 3;
+  string message = 4;
+  string client_id = 5;
+  Author author = 6;
+  // parts, when there are any, are the author's first message in the new
+  // thread.
+  repeated Part parts = 7;
+}
+
+message ForkThreadResponse {
+  string thread = 1;
+  // message is the root of the new thread.
+  string message = 2;
+}
+
+message StopTurnRequest {
+  string project = 1;
+  string room = 2;
+  string thread = 3;
+  Author by = 4;
+  // discard also drops the messages that wait.
+  bool discard = 5;
+}
+
+message StopTurnResponse {}
+
+message ListMessagesRequest {
+  string project = 1;
+  string room = 2;
+  string thread = 3;
+  // before is the stream sequence to read before. Zero starts at the newest.
+  uint64 before = 4;
+  int32 limit = 5;
+}
+
+message ListMessagesResponse {
+  repeated RoomMessage messages = 1;
+  // next is the cursor for the next older page, zero at the start.
+  uint64 next = 2;
+}
+
+message FeedRequest {
+  string project = 1;
+  // room is empty for every room the caller is a member of.
+  string room = 2;
+  // after is a stream sequence. Zero starts at the newest event.
+  uint64 after = 3;
+}
+
+message FeedResponse {
+  oneof update {
+    FeedEntry entry = 1;
+    // ping is sent on a quiet stream, so proxies keep it open.
+    Ping ping = 2;
+  }
+}
+
+message FeedEntry {
+  // seq is the stream sequence, the cursor to resume from.
+  uint64 seq = 1;
+  RoomEvent event = 2;
+}

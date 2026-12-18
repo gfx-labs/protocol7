@@ -110,6 +110,16 @@ func (a *scriptedAgent) Prompt(ctx context.Context, request acp.PromptRequest) (
 	return a.Reply(ctx, request.SessionId, "echo: "+text)
 }
 
+// SetSessionConfigOption takes the model option, and only a model named
+// "good...".
+func (a *scriptedAgent) SetSessionConfigOption(_ context.Context, request acp.SetSessionConfigOptionRequest) (acp.SetSessionConfigOptionResponse, error) {
+	if request.ValueId == nil || request.ValueId.ConfigId != "model" || !strings.HasPrefix(string(request.ValueId.Value), "good") {
+		return acp.SetSessionConfigOptionResponse{}, acp.NewInvalidParams(map[string]any{"error": "no such model"})
+	}
+	a.record("model " + string(request.ValueId.Value))
+	return acp.SetSessionConfigOptionResponse{}, nil
+}
+
 func (a *scriptedAgent) Cancel(context.Context, acp.CancelNotification) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -231,6 +241,23 @@ func TestAHarnessThatExitsWhileItStartsIsReportedWithItsOutput(t *testing.T) {
 	_, err = manager.Open(t.Context(), domain.SessionRequest{ID: "s1"})
 	if !errors.Is(err, session.ErrHarnessStopped) || !strings.HasSuffix(err.Error(), "exit status 3). Its last output:\nscripted agent: no login") {
 		t.Errorf("got error %v, want ErrHarnessStopped with the exit status and the harness's output", err)
+	}
+}
+
+// A turn sets the first model the harness accepts before it sends the prompt,
+// and fails for good when it accepts none.
+func TestATurnSetsTheFirstModelTheHarnessAcceptsBeforeThePrompt(t *testing.T) {
+	f := open(t)
+	request := domain.TurnRequest{Session: "s1", Turn: "t1", Prompt: "hello", Models: []string{"other", "good-b", "good-c"}}
+	if _, err := f.manager.RunTurn(t.Context(), request, session.TurnControl{}); err != nil {
+		t.Fatal(err)
+	}
+	request = domain.TurnRequest{Session: "s1", Turn: "t2", Prompt: "again", Models: []string{"other"}}
+	if _, err := f.manager.RunTurn(t.Context(), request, session.TurnControl{}); !errors.Is(err, session.ErrModelRefused) {
+		t.Errorf("a turn whose models are all refused: got error %v, want ErrModelRefused", err)
+	}
+	if asked, want := f.asked(), []string{"new", "model good-b", "prompt hello"}; !slices.Equal(asked, want) {
+		t.Errorf("the agent was asked %q, want %q", asked, want)
 	}
 }
 
