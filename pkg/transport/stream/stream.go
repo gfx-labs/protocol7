@@ -137,12 +137,24 @@ func (s *Stream) LastSeq(ctx context.Context, session string) (int64, error) {
 // returns an error. Frames arrive in order. A frame that was stored twice,
 // after the server forgot its ID, is passed once.
 func (s *Stream) Read(ctx context.Context, session string, handle func(domain.Frame) error) error {
+	return s.read(ctx, session, jetstream.DeliverAllPolicy, time.Time{}, handle)
+}
+
+// ReadSince is Read from the first frame the stream stored at or after since,
+// so that a reader that wants one turn of a long session does not read all of
+// it. since is the server's clock: allow for a skew.
+func (s *Stream) ReadSince(ctx context.Context, session string, since time.Time, handle func(domain.Frame) error) error {
+	return s.read(ctx, session, jetstream.DeliverByStartTimePolicy, since, handle)
+}
+
+func (s *Stream) read(ctx context.Context, session string, policy jetstream.DeliverPolicy, since time.Time, handle func(domain.Frame) error) error {
 	if s.stream == nil {
 		return errNotConnected
 	}
 	consumer, err := s.jetstream.OrderedConsumer(ctx, Name, jetstream.OrderedConsumerConfig{
 		FilterSubjects: []string{Subject(session)},
-		DeliverPolicy:  jetstream.DeliverAllPolicy,
+		DeliverPolicy:  policy,
+		OptStartTime:   startTime(since),
 	})
 	if err != nil {
 		return fmt.Errorf("read session %s: %w", session, err)
@@ -176,4 +188,11 @@ func (s *Stream) Read(ctx context.Context, session string, handle func(domain.Fr
 			return err
 		}
 	}
+}
+
+func startTime(since time.Time) *time.Time {
+	if since.IsZero() {
+		return nil
+	}
+	return &since
 }

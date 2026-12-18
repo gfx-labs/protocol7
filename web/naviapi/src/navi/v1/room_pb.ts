@@ -15,7 +15,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file navi/v1/room.proto.
  */
 export const file_navi_v1_room: GenFile = /*@__PURE__*/
-  fileDesc("ChJuYXZpL3YxL3Jvb20ucHJvdG8SB25hdmkudjEiyQEKBk1lbWJlchINCgVsb2dpbhgBIAEoCRIMCgRuYW1lGAIgASgJEhsKBHJvbGUYAyABKA4yDS5uYXZpLnYxLlJvbGUSLwoIYWNjb3VudHMYBCADKAsyHS5uYXZpLnYxLk1lbWJlci5BY2NvdW50c0VudHJ5Eg4KBm1vZGVscxgFIAMoCRITCgtjcmVkZW50aWFscxgGIAEoCRovCg1BY2NvdW50c0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiLAoHQmluZGluZxIQCghwbGF0Zm9ybRgBIAEoCRIPCgdjaGFubmVsGAIgASgJIngKDFJvb21TZXR0aW5ncxIOCgZtb2RlbHMYASADKAkSEwoLY3JlZGVudGlhbHMYAiABKAkSLQoKaWRsZV9saW1pdBgDIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIUCgxhbGxvd19ndWVzdHMYBCABKAgiegoGQXV0aG9yEiEKBGtpbmQYASABKA4yEy5uYXZpLnYxLkF1dGhvcktpbmQSDQoFbG9naW4YAiABKAkSDAoEbmFtZRgDIAEoCRIQCghwbGF0Zm9ybRgEIAEoCRIPCgdhY2NvdW50GAUgASgJEg0KBWFkbWluGAYgASgIIpUBCgRQYXJ0EhIKCG1hcmtkb3duGAEgASgJSAASIwoHbWVudGlvbhgCIAEoCzIQLm5hdmkudjEuTWVudGlvbkgAEikKCmF0dGFjaG1lbnQYAyABKAsyEy5uYXZpLnYxLkF0dGFjaG1lbnRIABIhCgZjaG9pY2UYBCABKAsyDy5uYXZpLnYxLkNob2ljZUgAQgYKBHBhcnQiGAoHTWVudGlvbhINCgVsb2dpbhgBIAEoCSJQCgpBdHRhY2htZW50EgwKBG5hbWUYASABKAkSFAoMY29udGVudF90eXBlGAIgASgJEhAKCGFydGlmYWN0GAMgASgJEgwKBHNpemUYBCABKAMiIwoGQ2hvaWNlEgoKAmlkGAEgASgJEg0KBWxhYmVsGAIgASgJIlEKC0V4dGVybmFsUmVmEhAKCHBsYXRmb3JtGAEgASgJEg8KB2NoYW5uZWwYAiABKAkSDgoGdGhyZWFkGAMgASgJEg8KB21lc3NhZ2UYBCABKAki1wEKC1Jvb21NZXNzYWdlEgoKAmlkGAEgASgJEgwKBHJvb20YAiABKAkSDgoGdGhyZWFkGAMgASgJEh8KBmF1dGhvchgEIAEoCzIPLm5hdmkudjEuQXV0aG9yEhwKBXBhcnRzGAUgAygLMg0ubmF2aS52MS5QYXJ0Eg0KBXF1aWV0GAYgASgIEiYKCGV4dGVybmFsGAcgAygLMhQubmF2aS52MS5FeHRlcm5hbFJlZhIoCgR0aW1lGAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIvCgxUaHJlYWRPcmlnaW4SDgoGdGhyZWFkGAEgASgJEg8KB21lc3NhZ2UYAiABKAkifgoJVGhyZWFkUmVmEgoKAmlkGAEgASgJEgwKBHJvb3QYAiABKAkSKgoLZm9ya2VkX2Zyb20YAyABKAsyFS5uYXZpLnYxLlRocmVhZE9yaWdpbhIrCgdjcmVhdGVkGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCI9CgdSZWNlaXB0EhEKCWNsaWVudF9pZBgBIAEoCRIOCgZ0aHJlYWQYAiABKAkSDwoHbWVzc2FnZRgDIAEoCSKZAgoJUm9vbVN0YXRlEgoKAmlkGAEgASgJEg8KB3Byb2plY3QYAiABKAkSDAoEbmFtZRgDIAEoCRInCghzZXR0aW5ncxgEIAEoCzIVLm5hdmkudjEuUm9vbVNldHRpbmdzEiAKB21lbWJlcnMYBSADKAsyDy5uYXZpLnYxLk1lbWJlchIiCghiaW5kaW5ncxgGIAMoCzIQLm5hdmkudjEuQmluZGluZxIjCgd0aHJlYWRzGAcgAygLMhIubmF2aS52MS5UaHJlYWRSZWYSIAoGcmVjZW50GAggAygLMhAubmF2aS52MS5SZWNlaXB0EisKB2NyZWF0ZWQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIpoBCgdJbmJvdW5kEiUKB21lc3NhZ2UYASABKAsyFC5uYXZpLnYxLlJvb21NZXNzYWdlEg4KBm1vZGVscxgCIAMoCRITCgtjcmVkZW50aWFscxgDIAEoCRItCgppZGxlX2xpbWl0GAQgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEhQKDG9uX2JlaGFsZl9vZhgFIAEoCSLiAwoLVGhyZWFkU3RhdGUSDAoEcm9vbRgBIAEoCRIPCgdwcm9qZWN0GAIgASgJEgoKAmlkGAMgASgJEgwKBHJvb3QYBCABKAkSKgoLZm9ya2VkX2Zyb20YBSABKAsyFS5uYXZpLnYxLlRocmVhZE9yaWdpbhIfCgVxdWV1ZRgGIAMoCzIQLm5hdmkudjEuSW5ib3VuZBIhCgdzZXNzaW9uGAcgASgLMhAubmF2aS52MS5TZXNzaW9uEg4KBnN0YXR1cxgIIAEoCRINCgV0dXJucxgJIAEoBRIiCgdoaXN0b3J5GAogAygLMhEubmF2aS52MS5FeGNoYW5nZRIoCgp0cmFuc2NyaXB0GAsgAygLMhQubmF2aS52MS5Sb29tTWVzc2FnZRIPCgdicmllZmVkGAwgASgIEg0KBWVycm9yGA0gASgJEi8KC2xhc3RfYWN0aXZlGA4gASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBItCgppZGxlX2xpbWl0GA8gASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEhQKDGN1cnJlbnRfdHVybhgQIAEoCRISCgpyZWNvdmVyaWVzGBEgASgFEhMKC2NyZWRlbnRpYWxzGBIgASgJIlkKClRyYW5zY3JpcHQSJAoGYmVmb3JlGAEgAygLMhQubmF2aS52MS5Sb29tTWVzc2FnZRIlCgdtZXNzYWdlGAIgASgLMhQubmF2aS52MS5Sb29tTWVzc2FnZSLOAgoJUm9vbUV2ZW50EgoKAmlkGAEgASgJEgwKBHJvb20YAiABKAkSDgoGdGhyZWFkGAMgASgJEigKBHRpbWUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KDm1lc3NhZ2VfcG9zdGVkGAogASgLMhQubmF2aS52MS5Sb29tTWVzc2FnZUgAEi4KDXRocmVhZF9vcGVuZWQYCyABKAsyFS5uYXZpLnYxLlRocmVhZE9wZW5lZEgAEiwKDHR1cm5fc3RhcnRlZBgMIAEoCzIULm5hdmkudjEuVHVyblN0YXJ0ZWRIABIoCgp0dXJuX2VuZGVkGA0gASgLMhIubmF2aS52MS5UdXJuRW5kZWRIABIsCgxyb29tX2NoYW5nZWQYDiABKAsyFC5uYXZpLnYxLlJvb21DaGFuZ2VkSABCBwoFZXZlbnQiSAoMVGhyZWFkT3BlbmVkEgwKBHJvb3QYASABKAkSKgoLZm9ya2VkX2Zyb20YAiABKAsyFS5uYXZpLnYxLlRocmVhZE9yaWdpbiJTCgtUdXJuU3RhcnRlZBIMCgR0dXJuGAEgASgJEhAKCG1lc3NhZ2VzGAIgAygJEhQKDG9uX2JlaGFsZl9vZhgDIAEoCRIOCgZtb2RlbHMYBCADKAkiTAoJVHVybkVuZGVkEgwKBHR1cm4YASABKAkSEwoLc3RvcF9yZWFzb24YAiABKAkSDQoFZXJyb3IYAyABKAkSDQoFcmVwbHkYBCABKAkiigEKC1Jvb21DaGFuZ2VkEgwKBG5hbWUYASABKAkSJwoIc2V0dGluZ3MYAiABKAsyFS5uYXZpLnYxLlJvb21TZXR0aW5ncxIgCgdtZW1iZXJzGAMgAygLMg8ubmF2aS52MS5NZW1iZXISIgoIYmluZGluZ3MYBCADKAsyEC5uYXZpLnYxLkJpbmRpbmcioQEKEUNyZWF0ZVJvb21SZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSDAoEbmFtZRgCIAEoCRInCghzZXR0aW5ncxgDIAEoCzIVLm5hdmkudjEuUm9vbVNldHRpbmdzEiAKB21lbWJlcnMYBCADKAsyDy5uYXZpLnYxLk1lbWJlchIiCghiaW5kaW5ncxgFIAMoCzIQLm5hdmkudjEuQmluZGluZyI2ChJDcmVhdGVSb29tUmVzcG9uc2USIAoEcm9vbRgBIAEoCzISLm5hdmkudjEuUm9vbVN0YXRlIi8KDkdldFJvb21SZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSDAoEcm9vbRgCIAEoCSIzCg9HZXRSb29tUmVzcG9uc2USIAoEcm9vbRgBIAEoCzISLm5hdmkudjEuUm9vbVN0YXRlIiMKEExpc3RSb29tc1JlcXVlc3QSDwoHcHJvamVjdBgBIAEoCSI2ChFMaXN0Um9vbXNSZXNwb25zZRIhCgVyb29tcxgBIAMoCzISLm5hdmkudjEuUm9vbVN0YXRlIpoCChFVcGRhdGVSb29tUmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJEgwKBHJvb20YAiABKAkSGwoCYnkYAyABKAsyDy5uYXZpLnYxLkF1dGhvchIMCgRuYW1lGAQgASgJEicKCHNldHRpbmdzGAUgASgLMhUubmF2aS52MS5Sb29tU2V0dGluZ3MSJwoOdXBzZXJ0X21lbWJlcnMYBiADKAsyDy5uYXZpLnYxLk1lbWJlchIWCg5yZW1vdmVfbWVtYmVycxgHIAMoCRImCgxhZGRfYmluZGluZ3MYCCADKAsyEC5uYXZpLnYxLkJpbmRpbmcSKQoPcmVtb3ZlX2JpbmRpbmdzGAkgAygLMhAubmF2aS52MS5CaW5kaW5nIjYKElVwZGF0ZVJvb21SZXNwb25zZRIgCgRyb29tGAEgASgLMhIubmF2aS52MS5Sb29tU3RhdGUizAEKElBvc3RNZXNzYWdlUmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJEgwKBHJvb20YAiABKAkSDgoGdGhyZWFkGAMgASgJEhEKCWNsaWVudF9pZBgEIAEoCRIfCgZhdXRob3IYBSABKAsyDy5uYXZpLnYxLkF1dGhvchIcCgVwYXJ0cxgGIAMoCzINLm5hdmkudjEuUGFydBINCgVxdWlldBgHIAEoCBImCghleHRlcm5hbBgIIAEoCzIULm5hdmkudjEuRXh0ZXJuYWxSZWYiNgoTUG9zdE1lc3NhZ2VSZXNwb25zZRIOCgZ0aHJlYWQYASABKAkSDwoHbWVzc2FnZRgCIAEoCSKTAQoSRWRpdE1lc3NhZ2VSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSDAoEcm9vbRgCIAEoCRIOCgZ0aHJlYWQYAyABKAkSDwoHbWVzc2FnZRgEIAEoCRIfCgZhdXRob3IYBSABKAsyDy5uYXZpLnYxLkF1dGhvchIcCgVwYXJ0cxgGIAMoCzINLm5hdmkudjEuUGFydCIVChNFZGl0TWVzc2FnZVJlc3BvbnNlIncKFERlbGV0ZU1lc3NhZ2VSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSDAoEcm9vbRgCIAEoCRIOCgZ0aHJlYWQYAyABKAkSDwoHbWVzc2FnZRgEIAEoCRIfCgZhdXRob3IYBSABKAsyDy5uYXZpLnYxLkF1dGhvciIXChVEZWxldGVNZXNzYWdlUmVzcG9uc2UipQEKEUZvcmtUaHJlYWRSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSDAoEcm9vbRgCIAEoCRIOCgZ0aHJlYWQYAyABKAkSDwoHbWVzc2FnZRgEIAEoCRIRCgljbGllbnRfaWQYBSABKAkSHwoGYXV0aG9yGAYgASgLMg8ubmF2aS52MS5BdXRob3ISHAoFcGFydHMYByADKAsyDS5uYXZpLnYxLlBhcnQiNQoSRm9ya1RocmVhZFJlc3BvbnNlEg4KBnRocmVhZBgBIAEoCRIPCgdtZXNzYWdlGAIgASgJIm4KD1N0b3BUdXJuUmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJEgwKBHJvb20YAiABKAkSDgoGdGhyZWFkGAMgASgJEhsKAmJ5GAQgASgLMg8ubmF2aS52MS5BdXRob3ISDwoHZGlzY2FyZBgFIAEoCCISChBTdG9wVHVyblJlc3BvbnNlImMKE0xpc3RNZXNzYWdlc1JlcXVlc3QSDwoHcHJvamVjdBgBIAEoCRIMCgRyb29tGAIgASgJEg4KBnRocmVhZBgDIAEoCRIOCgZiZWZvcmUYBCABKAQSDQoFbGltaXQYBSABKAUiTAoUTGlzdE1lc3NhZ2VzUmVzcG9uc2USJgoIbWVzc2FnZXMYASADKAsyFC5uYXZpLnYxLlJvb21NZXNzYWdlEgwKBG5leHQYAiABKAQiOwoLRmVlZFJlcXVlc3QSDwoHcHJvamVjdBgBIAEoCRIMCgRyb29tGAIgASgJEg0KBWFmdGVyGAMgASgEIlwKDEZlZWRSZXNwb25zZRIjCgVlbnRyeRgBIAEoCzISLm5hdmkudjEuRmVlZEVudHJ5SAASHQoEcGluZxgCIAEoCzINLm5hdmkudjEuUGluZ0gAQggKBnVwZGF0ZSI7CglGZWVkRW50cnkSCwoDc2VxGAEgASgEEiEKBWV2ZW50GAIgASgLMhIubmF2aS52MS5Sb29tRXZlbnQqTgoEUm9sZRIUChBST0xFX1VOU1BFQ0lGSUVEEAASDgoKUk9MRV9PV05FUhABEg8KC1JPTEVfTUVNQkVSEAISDwoLUk9MRV9WSUVXRVIQAypuCgpBdXRob3JLaW5kEhsKF0FVVEhPUl9LSU5EX1VOU1BFQ0lGSUVEEAASFQoRQVVUSE9SX0tJTkRfSFVNQU4QARIVChFBVVRIT1JfS0lORF9HVUVTVBACEhUKEUFVVEhPUl9LSU5EX0FHRU5UEAMy2AYKC1Jvb21TZXJ2aWNlEksKCkNyZWF0ZVJvb20SGi5uYXZpLnYxLkNyZWF0ZVJvb21SZXF1ZXN0GhsubmF2aS52MS5DcmVhdGVSb29tUmVzcG9uc2UiBODgGAISRQoHR2V0Um9vbRIXLm5hdmkudjEuR2V0Um9vbVJlcXVlc3QaGC5uYXZpLnYxLkdldFJvb21SZXNwb25zZSIHkAIB4OAYARJLCglMaXN0Um9vbXMSGS5uYXZpLnYxLkxpc3RSb29tc1JlcXVlc3QaGi5uYXZpLnYxLkxpc3RSb29tc1Jlc3BvbnNlIgeQAgHg4BgBEksKClVwZGF0ZVJvb20SGi5uYXZpLnYxLlVwZGF0ZVJvb21SZXF1ZXN0GhsubmF2aS52MS5VcGRhdGVSb29tUmVzcG9uc2UiBODgGAISTgoLUG9zdE1lc3NhZ2USGy5uYXZpLnYxLlBvc3RNZXNzYWdlUmVxdWVzdBocLm5hdmkudjEuUG9zdE1lc3NhZ2VSZXNwb25zZSIE4OAYAhJOCgtFZGl0TWVzc2FnZRIbLm5hdmkudjEuRWRpdE1lc3NhZ2VSZXF1ZXN0GhwubmF2aS52MS5FZGl0TWVzc2FnZVJlc3BvbnNlIgTg4BgCElQKDURlbGV0ZU1lc3NhZ2USHS5uYXZpLnYxLkRlbGV0ZU1lc3NhZ2VSZXF1ZXN0Gh4ubmF2aS52MS5EZWxldGVNZXNzYWdlUmVzcG9uc2UiBODgGAISSwoKRm9ya1RocmVhZBIaLm5hdmkudjEuRm9ya1RocmVhZFJlcXVlc3QaGy5uYXZpLnYxLkZvcmtUaHJlYWRSZXNwb25zZSIE4OAYAhJFCghTdG9wVHVybhIYLm5hdmkudjEuU3RvcFR1cm5SZXF1ZXN0GhkubmF2aS52MS5TdG9wVHVyblJlc3BvbnNlIgTg4BgCElQKDExpc3RNZXNzYWdlcxIcLm5hdmkudjEuTGlzdE1lc3NhZ2VzUmVxdWVzdBodLm5hdmkudjEuTGlzdE1lc3NhZ2VzUmVzcG9uc2UiB5ACAeDgGAESOwoERmVlZBIULm5hdmkudjEuRmVlZFJlcXVlc3QaFS5uYXZpLnYxLkZlZWRSZXNwb25zZSIE4OAYATABQkRaQmdpdGh1Yi5jb20vZ2Z4LWxhYnMvcHJvdG9jb2w3L3BrZy90cmFuc3BvcnQvbmF2aWFwaS9uYXZpL3YxO25hdml2MWIGcHJvdG8z", [file_google_protobuf_duration, file_google_protobuf_timestamp, file_navi_v1_chat, file_navi_v1_common]);
+  fileDesc("ChJuYXZpL3YxL3Jvb20ucHJvdG8SB25hdmkudjEiyQEKBk1lbWJlchINCgVsb2dpbhgBIAEoCRIMCgRuYW1lGAIgASgJEhsKBHJvbGUYAyABKA4yDS5uYXZpLnYxLlJvbGUSLwoIYWNjb3VudHMYBCADKAsyHS5uYXZpLnYxLk1lbWJlci5BY2NvdW50c0VudHJ5Eg4KBm1vZGVscxgFIAMoCRITCgtjcmVkZW50aWFscxgGIAEoCRovCg1BY2NvdW50c0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiLAoHQmluZGluZxIQCghwbGF0Zm9ybRgBIAEoCRIPCgdjaGFubmVsGAIgASgJIngKDFJvb21TZXR0aW5ncxIOCgZtb2RlbHMYASADKAkSEwoLY3JlZGVudGlhbHMYAiABKAkSLQoKaWRsZV9saW1pdBgDIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIUCgxhbGxvd19ndWVzdHMYBCABKAgiegoGQXV0aG9yEiEKBGtpbmQYASABKA4yEy5uYXZpLnYxLkF1dGhvcktpbmQSDQoFbG9naW4YAiABKAkSDAoEbmFtZRgDIAEoCRIQCghwbGF0Zm9ybRgEIAEoCRIPCgdhY2NvdW50GAUgASgJEg0KBWFkbWluGAYgASgIIpUBCgRQYXJ0EhIKCG1hcmtkb3duGAEgASgJSAASIwoHbWVudGlvbhgCIAEoCzIQLm5hdmkudjEuTWVudGlvbkgAEikKCmF0dGFjaG1lbnQYAyABKAsyEy5uYXZpLnYxLkF0dGFjaG1lbnRIABIhCgZjaG9pY2UYBCABKAsyDy5uYXZpLnYxLkNob2ljZUgAQgYKBHBhcnQiGAoHTWVudGlvbhINCgVsb2dpbhgBIAEoCSJQCgpBdHRhY2htZW50EgwKBG5hbWUYASABKAkSFAoMY29udGVudF90eXBlGAIgASgJEhAKCGFydGlmYWN0GAMgASgJEgwKBHNpemUYBCABKAMiIwoGQ2hvaWNlEgoKAmlkGAEgASgJEg0KBWxhYmVsGAIgASgJIlEKC0V4dGVybmFsUmVmEhAKCHBsYXRmb3JtGAEgASgJEg8KB2NoYW5uZWwYAiABKAkSDgoGdGhyZWFkGAMgASgJEg8KB21lc3NhZ2UYBCABKAkigwIKC1Jvb21NZXNzYWdlEgoKAmlkGAEgASgJEgwKBHJvb20YAiABKAkSDgoGdGhyZWFkGAMgASgJEh8KBmF1dGhvchgEIAEoCzIPLm5hdmkudjEuQXV0aG9yEhwKBXBhcnRzGAUgAygLMg0ubmF2aS52MS5QYXJ0Eg0KBXF1aWV0GAYgASgIEiYKCGV4dGVybmFsGAcgAygLMhQubmF2aS52MS5FeHRlcm5hbFJlZhIoCgR0aW1lGAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIqCgZlZGl0ZWQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIi8KDFRocmVhZE9yaWdpbhIOCgZ0aHJlYWQYASABKAkSDwoHbWVzc2FnZRgCIAEoCSKdAQoJVGhyZWFkUmVmEgoKAmlkGAEgASgJEgwKBHJvb3QYAiABKAkSKgoLZm9ya2VkX2Zyb20YAyABKAsyFS5uYXZpLnYxLlRocmVhZE9yaWdpbhIrCgdjcmVhdGVkGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgV0aXRsZRgFIAEoCRIOCgZhdXRob3IYBiABKAkiPQoHUmVjZWlwdBIRCgljbGllbnRfaWQYASABKAkSDgoGdGhyZWFkGAIgASgJEg8KB21lc3NhZ2UYAyABKAkimQIKCVJvb21TdGF0ZRIKCgJpZBgBIAEoCRIPCgdwcm9qZWN0GAIgASgJEgwKBG5hbWUYAyABKAkSJwoIc2V0dGluZ3MYBCABKAsyFS5uYXZpLnYxLlJvb21TZXR0aW5ncxIgCgdtZW1iZXJzGAUgAygLMg8ubmF2aS52MS5NZW1iZXISIgoIYmluZGluZ3MYBiADKAsyEC5uYXZpLnYxLkJpbmRpbmcSIwoHdGhyZWFkcxgHIAMoCzISLm5hdmkudjEuVGhyZWFkUmVmEiAKBnJlY2VudBgIIAMoCzIQLm5hdmkudjEuUmVjZWlwdBIrCgdjcmVhdGVkGAkgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCKaAQoHSW5ib3VuZBIlCgdtZXNzYWdlGAEgASgLMhQubmF2aS52MS5Sb29tTWVzc2FnZRIOCgZtb2RlbHMYAiADKAkSEwoLY3JlZGVudGlhbHMYAyABKAkSLQoKaWRsZV9saW1pdBgEIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIUCgxvbl9iZWhhbGZfb2YYBSABKAki4gMKC1RocmVhZFN0YXRlEgwKBHJvb20YASABKAkSDwoHcHJvamVjdBgCIAEoCRIKCgJpZBgDIAEoCRIMCgRyb290GAQgASgJEioKC2ZvcmtlZF9mcm9tGAUgASgLMhUubmF2aS52MS5UaHJlYWRPcmlnaW4SHwoFcXVldWUYBiADKAsyEC5uYXZpLnYxLkluYm91bmQSIQoHc2Vzc2lvbhgHIAEoCzIQLm5hdmkudjEuU2Vzc2lvbhIOCgZzdGF0dXMYCCABKAkSDQoFdHVybnMYCSABKAUSIgoHaGlzdG9yeRgKIAMoCzIRLm5hdmkudjEuRXhjaGFuZ2USKAoKdHJhbnNjcmlwdBgLIAMoCzIULm5hdmkudjEuUm9vbU1lc3NhZ2USDwoHYnJpZWZlZBgMIAEoCBINCgVlcnJvchgNIAEoCRIvCgtsYXN0X2FjdGl2ZRgOIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLQoKaWRsZV9saW1pdBgPIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIUCgxjdXJyZW50X3R1cm4YECABKAkSEgoKcmVjb3ZlcmllcxgRIAEoBRITCgtjcmVkZW50aWFscxgSIAEoCSJZCgpUcmFuc2NyaXB0EiQKBmJlZm9yZRgBIAMoCzIULm5hdmkudjEuUm9vbU1lc3NhZ2USJQoHbWVzc2FnZRgCIAEoCzIULm5hdmkudjEuUm9vbU1lc3NhZ2Ui5AMKCVJvb21FdmVudBIKCgJpZBgBIAEoCRIMCgRyb29tGAIgASgJEg4KBnRocmVhZBgDIAEoCRIoCgR0aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCg5tZXNzYWdlX3Bvc3RlZBgKIAEoCzIULm5hdmkudjEuUm9vbU1lc3NhZ2VIABIuCg10aHJlYWRfb3BlbmVkGAsgASgLMhUubmF2aS52MS5UaHJlYWRPcGVuZWRIABIsCgx0dXJuX3N0YXJ0ZWQYDCABKAsyFC5uYXZpLnYxLlR1cm5TdGFydGVkSAASKAoKdHVybl9lbmRlZBgNIAEoCzISLm5hdmkudjEuVHVybkVuZGVkSAASLAoMcm9vbV9jaGFuZ2VkGA4gASgLMhQubmF2aS52MS5Sb29tQ2hhbmdlZEgAEi4KDXR1cm5fcHJvZ3Jlc3MYDyABKAsyFS5uYXZpLnYxLlR1cm5Qcm9ncmVzc0gAEjAKDm1lc3NhZ2VfZWRpdGVkGBAgASgLMhYubmF2aS52MS5NZXNzYWdlRWRpdGVkSAASMgoPbWVzc2FnZV9kZWxldGVkGBEgASgLMhcubmF2aS52MS5NZXNzYWdlRGVsZXRlZEgAQgcKBWV2ZW50IkgKDFRocmVhZE9wZW5lZBIMCgRyb290GAEgASgJEioKC2ZvcmtlZF9mcm9tGAIgASgLMhUubmF2aS52MS5UaHJlYWRPcmlnaW4iUwoLVHVyblN0YXJ0ZWQSDAoEdHVybhgBIAEoCRIQCghtZXNzYWdlcxgCIAMoCRIUCgxvbl9iZWhhbGZfb2YYAyABKAkSDgoGbW9kZWxzGAQgAygJIkwKCVR1cm5FbmRlZBIMCgR0dXJuGAEgASgJEhMKC3N0b3BfcmVhc29uGAIgASgJEg0KBWVycm9yGAMgASgJEg0KBXJlcGx5GAQgASgJImMKDFR1cm5Qcm9ncmVzcxIMCgR0dXJuGAEgASgJEgwKBHRleHQYAiABKAkSEQoJdHJ1bmNhdGVkGAMgASgIEiQKBXRvb2xzGAQgAygLMhUubmF2aS52MS5Ub29sUHJvZ3Jlc3MiRwoMVG9vbFByb2dyZXNzEgoKAmlkGAEgASgJEg0KBXRpdGxlGAIgASgJEgwKBGtpbmQYAyABKAkSDgoGc3RhdHVzGAQgASgJImoKDU1lc3NhZ2VFZGl0ZWQSDwoHbWVzc2FnZRgBIAEoCRIcCgVwYXJ0cxgCIAMoCzINLm5hdmkudjEuUGFydBIqCgZlZGl0ZWQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIiEKDk1lc3NhZ2VEZWxldGVkEg8KB21lc3NhZ2UYASABKAkiigEKC1Jvb21DaGFuZ2VkEgwKBG5hbWUYASABKAkSJwoIc2V0dGluZ3MYAiABKAsyFS5uYXZpLnYxLlJvb21TZXR0aW5ncxIgCgdtZW1iZXJzGAMgAygLMg8ubmF2aS52MS5NZW1iZXISIgoIYmluZGluZ3MYBCADKAsyEC5uYXZpLnYxLkJpbmRpbmcioQEKEUNyZWF0ZVJvb21SZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSDAoEbmFtZRgCIAEoCRInCghzZXR0aW5ncxgDIAEoCzIVLm5hdmkudjEuUm9vbVNldHRpbmdzEiAKB21lbWJlcnMYBCADKAsyDy5uYXZpLnYxLk1lbWJlchIiCghiaW5kaW5ncxgFIAMoCzIQLm5hdmkudjEuQmluZGluZyI2ChJDcmVhdGVSb29tUmVzcG9uc2USIAoEcm9vbRgBIAEoCzISLm5hdmkudjEuUm9vbVN0YXRlIi8KDkdldFJvb21SZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSDAoEcm9vbRgCIAEoCSIzCg9HZXRSb29tUmVzcG9uc2USIAoEcm9vbRgBIAEoCzISLm5hdmkudjEuUm9vbVN0YXRlIiMKEExpc3RSb29tc1JlcXVlc3QSDwoHcHJvamVjdBgBIAEoCSI2ChFMaXN0Um9vbXNSZXNwb25zZRIhCgVyb29tcxgBIAMoCzISLm5hdmkudjEuUm9vbVN0YXRlIpoCChFVcGRhdGVSb29tUmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJEgwKBHJvb20YAiABKAkSGwoCYnkYAyABKAsyDy5uYXZpLnYxLkF1dGhvchIMCgRuYW1lGAQgASgJEicKCHNldHRpbmdzGAUgASgLMhUubmF2aS52MS5Sb29tU2V0dGluZ3MSJwoOdXBzZXJ0X21lbWJlcnMYBiADKAsyDy5uYXZpLnYxLk1lbWJlchIWCg5yZW1vdmVfbWVtYmVycxgHIAMoCRImCgxhZGRfYmluZGluZ3MYCCADKAsyEC5uYXZpLnYxLkJpbmRpbmcSKQoPcmVtb3ZlX2JpbmRpbmdzGAkgAygLMhAubmF2aS52MS5CaW5kaW5nIjYKElVwZGF0ZVJvb21SZXNwb25zZRIgCgRyb29tGAEgASgLMhIubmF2aS52MS5Sb29tU3RhdGUizAEKElBvc3RNZXNzYWdlUmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJEgwKBHJvb20YAiABKAkSDgoGdGhyZWFkGAMgASgJEhEKCWNsaWVudF9pZBgEIAEoCRIfCgZhdXRob3IYBSABKAsyDy5uYXZpLnYxLkF1dGhvchIcCgVwYXJ0cxgGIAMoCzINLm5hdmkudjEuUGFydBINCgVxdWlldBgHIAEoCBImCghleHRlcm5hbBgIIAEoCzIULm5hdmkudjEuRXh0ZXJuYWxSZWYiNgoTUG9zdE1lc3NhZ2VSZXNwb25zZRIOCgZ0aHJlYWQYASABKAkSDwoHbWVzc2FnZRgCIAEoCSKTAQoSRWRpdE1lc3NhZ2VSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSDAoEcm9vbRgCIAEoCRIOCgZ0aHJlYWQYAyABKAkSDwoHbWVzc2FnZRgEIAEoCRIfCgZhdXRob3IYBSABKAsyDy5uYXZpLnYxLkF1dGhvchIcCgVwYXJ0cxgGIAMoCzINLm5hdmkudjEuUGFydCIVChNFZGl0TWVzc2FnZVJlc3BvbnNlIncKFERlbGV0ZU1lc3NhZ2VSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSDAoEcm9vbRgCIAEoCRIOCgZ0aHJlYWQYAyABKAkSDwoHbWVzc2FnZRgEIAEoCRIfCgZhdXRob3IYBSABKAsyDy5uYXZpLnYxLkF1dGhvciIXChVEZWxldGVNZXNzYWdlUmVzcG9uc2UipQEKEUZvcmtUaHJlYWRSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSDAoEcm9vbRgCIAEoCRIOCgZ0aHJlYWQYAyABKAkSDwoHbWVzc2FnZRgEIAEoCRIRCgljbGllbnRfaWQYBSABKAkSHwoGYXV0aG9yGAYgASgLMg8ubmF2aS52MS5BdXRob3ISHAoFcGFydHMYByADKAsyDS5uYXZpLnYxLlBhcnQiNQoSRm9ya1RocmVhZFJlc3BvbnNlEg4KBnRocmVhZBgBIAEoCRIPCgdtZXNzYWdlGAIgASgJIm4KD1N0b3BUdXJuUmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJEgwKBHJvb20YAiABKAkSDgoGdGhyZWFkGAMgASgJEhsKAmJ5GAQgASgLMg8ubmF2aS52MS5BdXRob3ISDwoHZGlzY2FyZBgFIAEoCCISChBTdG9wVHVyblJlc3BvbnNlImMKE0xpc3RNZXNzYWdlc1JlcXVlc3QSDwoHcHJvamVjdBgBIAEoCRIMCgRyb29tGAIgASgJEg4KBnRocmVhZBgDIAEoCRIOCgZiZWZvcmUYBCABKAQSDQoFbGltaXQYBSABKAUigQEKFExpc3RNZXNzYWdlc1Jlc3BvbnNlEiYKCG1lc3NhZ2VzGAEgAygLMhQubmF2aS52MS5Sb29tTWVzc2FnZRIMCgRuZXh0GAIgASgEEg4KBmN1cnNvchgDIAEoBBIjCgdydW5uaW5nGAQgAygLMhIubmF2aS52MS5Sb29tRXZlbnQiOwoLRmVlZFJlcXVlc3QSDwoHcHJvamVjdBgBIAEoCRIMCgRyb29tGAIgASgJEg0KBWFmdGVyGAMgASgEIlwKDEZlZWRSZXNwb25zZRIjCgVlbnRyeRgBIAEoCzISLm5hdmkudjEuRmVlZEVudHJ5SAASHQoEcGluZxgCIAEoCzINLm5hdmkudjEuUGluZ0gAQggKBnVwZGF0ZSI7CglGZWVkRW50cnkSCwoDc2VxGAEgASgEEiEKBWV2ZW50GAIgASgLMhIubmF2aS52MS5Sb29tRXZlbnQqTgoEUm9sZRIUChBST0xFX1VOU1BFQ0lGSUVEEAASDgoKUk9MRV9PV05FUhABEg8KC1JPTEVfTUVNQkVSEAISDwoLUk9MRV9WSUVXRVIQAypuCgpBdXRob3JLaW5kEhsKF0FVVEhPUl9LSU5EX1VOU1BFQ0lGSUVEEAASFQoRQVVUSE9SX0tJTkRfSFVNQU4QARIVChFBVVRIT1JfS0lORF9HVUVTVBACEhUKEUFVVEhPUl9LSU5EX0FHRU5UEAMy2AYKC1Jvb21TZXJ2aWNlEksKCkNyZWF0ZVJvb20SGi5uYXZpLnYxLkNyZWF0ZVJvb21SZXF1ZXN0GhsubmF2aS52MS5DcmVhdGVSb29tUmVzcG9uc2UiBODgGAISRQoHR2V0Um9vbRIXLm5hdmkudjEuR2V0Um9vbVJlcXVlc3QaGC5uYXZpLnYxLkdldFJvb21SZXNwb25zZSIHkAIB4OAYARJLCglMaXN0Um9vbXMSGS5uYXZpLnYxLkxpc3RSb29tc1JlcXVlc3QaGi5uYXZpLnYxLkxpc3RSb29tc1Jlc3BvbnNlIgeQAgHg4BgBEksKClVwZGF0ZVJvb20SGi5uYXZpLnYxLlVwZGF0ZVJvb21SZXF1ZXN0GhsubmF2aS52MS5VcGRhdGVSb29tUmVzcG9uc2UiBODgGAISTgoLUG9zdE1lc3NhZ2USGy5uYXZpLnYxLlBvc3RNZXNzYWdlUmVxdWVzdBocLm5hdmkudjEuUG9zdE1lc3NhZ2VSZXNwb25zZSIE4OAYAhJOCgtFZGl0TWVzc2FnZRIbLm5hdmkudjEuRWRpdE1lc3NhZ2VSZXF1ZXN0GhwubmF2aS52MS5FZGl0TWVzc2FnZVJlc3BvbnNlIgTg4BgCElQKDURlbGV0ZU1lc3NhZ2USHS5uYXZpLnYxLkRlbGV0ZU1lc3NhZ2VSZXF1ZXN0Gh4ubmF2aS52MS5EZWxldGVNZXNzYWdlUmVzcG9uc2UiBODgGAISSwoKRm9ya1RocmVhZBIaLm5hdmkudjEuRm9ya1RocmVhZFJlcXVlc3QaGy5uYXZpLnYxLkZvcmtUaHJlYWRSZXNwb25zZSIE4OAYAhJFCghTdG9wVHVybhIYLm5hdmkudjEuU3RvcFR1cm5SZXF1ZXN0GhkubmF2aS52MS5TdG9wVHVyblJlc3BvbnNlIgTg4BgCElQKDExpc3RNZXNzYWdlcxIcLm5hdmkudjEuTGlzdE1lc3NhZ2VzUmVxdWVzdBodLm5hdmkudjEuTGlzdE1lc3NhZ2VzUmVzcG9uc2UiB5ACAeDgGAESOwoERmVlZBIULm5hdmkudjEuRmVlZFJlcXVlc3QaFS5uYXZpLnYxLkZlZWRSZXNwb25zZSIE4OAYATABQkRaQmdpdGh1Yi5jb20vZ2Z4LWxhYnMvcHJvdG9jb2w3L3BrZy90cmFuc3BvcnQvbmF2aWFwaS9uYXZpL3YxO25hdml2MWIGcHJvdG8z", [file_google_protobuf_duration, file_google_protobuf_timestamp, file_navi_v1_chat, file_navi_v1_common]);
 
 /**
  * Member is one person in a room and how the agent acts for them. A
@@ -402,6 +402,14 @@ export type RoomMessage = Message<"navi.v1.RoomMessage"> & {
    * @generated from field: google.protobuf.Timestamp time = 8;
    */
   time?: Timestamp | undefined;
+
+  /**
+   * edited is when the parts were last replaced, unset for a message that was
+   * not edited.
+   *
+   * @generated from field: google.protobuf.Timestamp edited = 9;
+   */
+  edited?: Timestamp | undefined;
 };
 
 /**
@@ -462,6 +470,20 @@ export type ThreadRef = Message<"navi.v1.ThreadRef"> & {
    * @generated from field: google.protobuf.Timestamp created = 4;
    */
   created?: Timestamp | undefined;
+
+  /**
+   * title is the start of the root message's text, for a list of threads.
+   *
+   * @generated from field: string title = 5;
+   */
+  title: string;
+
+  /**
+   * author is the login or name of the root message's author.
+   *
+   * @generated from field: string author = 6;
+   */
+  author: string;
 };
 
 /**
@@ -834,6 +856,26 @@ export type RoomEvent = Message<"navi.v1.RoomEvent"> & {
      */
     value: RoomChanged;
     case: "roomChanged";
+  } | {
+    /**
+     * turn_progress is what a running turn has produced so far.
+     *
+     * @generated from field: navi.v1.TurnProgress turn_progress = 15;
+     */
+    value: TurnProgress;
+    case: "turnProgress";
+  } | {
+    /**
+     * @generated from field: navi.v1.MessageEdited message_edited = 16;
+     */
+    value: MessageEdited;
+    case: "messageEdited";
+  } | {
+    /**
+     * @generated from field: navi.v1.MessageDeleted message_deleted = 17;
+     */
+    value: MessageDeleted;
+    case: "messageDeleted";
   } | { case: undefined; value?: undefined };
 };
 
@@ -942,6 +984,133 @@ export const TurnEndedSchema: GenMessage<TurnEnded> = /*@__PURE__*/
   messageDesc(file_navi_v1_room, 20);
 
 /**
+ * TurnProgress is the reply of a running turn as far as it is written, sent
+ * at most every few seconds while the turn runs. The next one replaces it, and
+ * the agent's message, when the turn ends, replaces the last.
+ *
+ * @generated from message navi.v1.TurnProgress
+ */
+export type TurnProgress = Message<"navi.v1.TurnProgress"> & {
+  /**
+   * @generated from field: string turn = 1;
+   */
+  turn: string;
+
+  /**
+   * text is the agent's message text so far. When it is longer than the
+   * event keeps, it is the end of it and truncated is set.
+   *
+   * @generated from field: string text = 2;
+   */
+  text: string;
+
+  /**
+   * @generated from field: bool truncated = 3;
+   */
+  truncated: boolean;
+
+  /**
+   * tools are the turn's tool calls so far, in the order they began.
+   *
+   * @generated from field: repeated navi.v1.ToolProgress tools = 4;
+   */
+  tools: ToolProgress[];
+};
+
+/**
+ * Describes the message navi.v1.TurnProgress.
+ * Use `create(TurnProgressSchema)` to create a new message.
+ */
+export const TurnProgressSchema: GenMessage<TurnProgress> = /*@__PURE__*/
+  messageDesc(file_navi_v1_room, 21);
+
+/**
+ * ToolProgress is a tool call of a running turn. It holds what a person
+ * watching needs and none of the call's input or output.
+ *
+ * @generated from message navi.v1.ToolProgress
+ */
+export type ToolProgress = Message<"navi.v1.ToolProgress"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * @generated from field: string kind = 3;
+   */
+  kind: string;
+
+  /**
+   * status is pending, in_progress, completed or failed, as ACP says it.
+   *
+   * @generated from field: string status = 4;
+   */
+  status: string;
+};
+
+/**
+ * Describes the message navi.v1.ToolProgress.
+ * Use `create(ToolProgressSchema)` to create a new message.
+ */
+export const ToolProgressSchema: GenMessage<ToolProgress> = /*@__PURE__*/
+  messageDesc(file_navi_v1_room, 22);
+
+/**
+ * MessageEdited replaces the parts of a message. The event's thread names the
+ * message's thread.
+ *
+ * @generated from message navi.v1.MessageEdited
+ */
+export type MessageEdited = Message<"navi.v1.MessageEdited"> & {
+  /**
+   * @generated from field: string message = 1;
+   */
+  message: string;
+
+  /**
+   * @generated from field: repeated navi.v1.Part parts = 2;
+   */
+  parts: Part[];
+
+  /**
+   * @generated from field: google.protobuf.Timestamp edited = 3;
+   */
+  edited?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message navi.v1.MessageEdited.
+ * Use `create(MessageEditedSchema)` to create a new message.
+ */
+export const MessageEditedSchema: GenMessage<MessageEdited> = /*@__PURE__*/
+  messageDesc(file_navi_v1_room, 23);
+
+/**
+ * MessageDeleted removes a message.
+ *
+ * @generated from message navi.v1.MessageDeleted
+ */
+export type MessageDeleted = Message<"navi.v1.MessageDeleted"> & {
+  /**
+   * @generated from field: string message = 1;
+   */
+  message: string;
+};
+
+/**
+ * Describes the message navi.v1.MessageDeleted.
+ * Use `create(MessageDeletedSchema)` to create a new message.
+ */
+export const MessageDeletedSchema: GenMessage<MessageDeleted> = /*@__PURE__*/
+  messageDesc(file_navi_v1_room, 24);
+
+/**
  * @generated from message navi.v1.RoomChanged
  */
 export type RoomChanged = Message<"navi.v1.RoomChanged"> & {
@@ -971,7 +1140,7 @@ export type RoomChanged = Message<"navi.v1.RoomChanged"> & {
  * Use `create(RoomChangedSchema)` to create a new message.
  */
 export const RoomChangedSchema: GenMessage<RoomChanged> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 21);
+  messageDesc(file_navi_v1_room, 25);
 
 /**
  * @generated from message navi.v1.CreateRoomRequest
@@ -1008,7 +1177,7 @@ export type CreateRoomRequest = Message<"navi.v1.CreateRoomRequest"> & {
  * Use `create(CreateRoomRequestSchema)` to create a new message.
  */
 export const CreateRoomRequestSchema: GenMessage<CreateRoomRequest> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 22);
+  messageDesc(file_navi_v1_room, 26);
 
 /**
  * @generated from message navi.v1.CreateRoomResponse
@@ -1025,7 +1194,7 @@ export type CreateRoomResponse = Message<"navi.v1.CreateRoomResponse"> & {
  * Use `create(CreateRoomResponseSchema)` to create a new message.
  */
 export const CreateRoomResponseSchema: GenMessage<CreateRoomResponse> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 23);
+  messageDesc(file_navi_v1_room, 27);
 
 /**
  * @generated from message navi.v1.GetRoomRequest
@@ -1047,7 +1216,7 @@ export type GetRoomRequest = Message<"navi.v1.GetRoomRequest"> & {
  * Use `create(GetRoomRequestSchema)` to create a new message.
  */
 export const GetRoomRequestSchema: GenMessage<GetRoomRequest> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 24);
+  messageDesc(file_navi_v1_room, 28);
 
 /**
  * @generated from message navi.v1.GetRoomResponse
@@ -1064,7 +1233,7 @@ export type GetRoomResponse = Message<"navi.v1.GetRoomResponse"> & {
  * Use `create(GetRoomResponseSchema)` to create a new message.
  */
 export const GetRoomResponseSchema: GenMessage<GetRoomResponse> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 25);
+  messageDesc(file_navi_v1_room, 29);
 
 /**
  * @generated from message navi.v1.ListRoomsRequest
@@ -1081,7 +1250,7 @@ export type ListRoomsRequest = Message<"navi.v1.ListRoomsRequest"> & {
  * Use `create(ListRoomsRequestSchema)` to create a new message.
  */
 export const ListRoomsRequestSchema: GenMessage<ListRoomsRequest> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 26);
+  messageDesc(file_navi_v1_room, 30);
 
 /**
  * @generated from message navi.v1.ListRoomsResponse
@@ -1098,7 +1267,7 @@ export type ListRoomsResponse = Message<"navi.v1.ListRoomsResponse"> & {
  * Use `create(ListRoomsResponseSchema)` to create a new message.
  */
 export const ListRoomsResponseSchema: GenMessage<ListRoomsResponse> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 27);
+  messageDesc(file_navi_v1_room, 31);
 
 /**
  * @generated from message navi.v1.UpdateRoomRequest
@@ -1165,7 +1334,7 @@ export type UpdateRoomRequest = Message<"navi.v1.UpdateRoomRequest"> & {
  * Use `create(UpdateRoomRequestSchema)` to create a new message.
  */
 export const UpdateRoomRequestSchema: GenMessage<UpdateRoomRequest> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 28);
+  messageDesc(file_navi_v1_room, 32);
 
 /**
  * @generated from message navi.v1.UpdateRoomResponse
@@ -1182,7 +1351,7 @@ export type UpdateRoomResponse = Message<"navi.v1.UpdateRoomResponse"> & {
  * Use `create(UpdateRoomResponseSchema)` to create a new message.
  */
 export const UpdateRoomResponseSchema: GenMessage<UpdateRoomResponse> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 29);
+  messageDesc(file_navi_v1_room, 33);
 
 /**
  * @generated from message navi.v1.PostMessageRequest
@@ -1243,7 +1412,7 @@ export type PostMessageRequest = Message<"navi.v1.PostMessageRequest"> & {
  * Use `create(PostMessageRequestSchema)` to create a new message.
  */
 export const PostMessageRequestSchema: GenMessage<PostMessageRequest> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 30);
+  messageDesc(file_navi_v1_room, 34);
 
 /**
  * @generated from message navi.v1.PostMessageResponse
@@ -1265,7 +1434,7 @@ export type PostMessageResponse = Message<"navi.v1.PostMessageResponse"> & {
  * Use `create(PostMessageResponseSchema)` to create a new message.
  */
 export const PostMessageResponseSchema: GenMessage<PostMessageResponse> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 31);
+  messageDesc(file_navi_v1_room, 35);
 
 /**
  * @generated from message navi.v1.EditMessageRequest
@@ -1307,7 +1476,7 @@ export type EditMessageRequest = Message<"navi.v1.EditMessageRequest"> & {
  * Use `create(EditMessageRequestSchema)` to create a new message.
  */
 export const EditMessageRequestSchema: GenMessage<EditMessageRequest> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 32);
+  messageDesc(file_navi_v1_room, 36);
 
 /**
  * @generated from message navi.v1.EditMessageResponse
@@ -1320,7 +1489,7 @@ export type EditMessageResponse = Message<"navi.v1.EditMessageResponse"> & {
  * Use `create(EditMessageResponseSchema)` to create a new message.
  */
 export const EditMessageResponseSchema: GenMessage<EditMessageResponse> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 33);
+  messageDesc(file_navi_v1_room, 37);
 
 /**
  * @generated from message navi.v1.DeleteMessageRequest
@@ -1357,7 +1526,7 @@ export type DeleteMessageRequest = Message<"navi.v1.DeleteMessageRequest"> & {
  * Use `create(DeleteMessageRequestSchema)` to create a new message.
  */
 export const DeleteMessageRequestSchema: GenMessage<DeleteMessageRequest> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 34);
+  messageDesc(file_navi_v1_room, 38);
 
 /**
  * @generated from message navi.v1.DeleteMessageResponse
@@ -1370,7 +1539,7 @@ export type DeleteMessageResponse = Message<"navi.v1.DeleteMessageResponse"> & {
  * Use `create(DeleteMessageResponseSchema)` to create a new message.
  */
 export const DeleteMessageResponseSchema: GenMessage<DeleteMessageResponse> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 35);
+  messageDesc(file_navi_v1_room, 39);
 
 /**
  * @generated from message navi.v1.ForkThreadRequest
@@ -1423,7 +1592,7 @@ export type ForkThreadRequest = Message<"navi.v1.ForkThreadRequest"> & {
  * Use `create(ForkThreadRequestSchema)` to create a new message.
  */
 export const ForkThreadRequestSchema: GenMessage<ForkThreadRequest> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 36);
+  messageDesc(file_navi_v1_room, 40);
 
 /**
  * @generated from message navi.v1.ForkThreadResponse
@@ -1447,7 +1616,7 @@ export type ForkThreadResponse = Message<"navi.v1.ForkThreadResponse"> & {
  * Use `create(ForkThreadResponseSchema)` to create a new message.
  */
 export const ForkThreadResponseSchema: GenMessage<ForkThreadResponse> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 37);
+  messageDesc(file_navi_v1_room, 41);
 
 /**
  * @generated from message navi.v1.StopTurnRequest
@@ -1486,7 +1655,7 @@ export type StopTurnRequest = Message<"navi.v1.StopTurnRequest"> & {
  * Use `create(StopTurnRequestSchema)` to create a new message.
  */
 export const StopTurnRequestSchema: GenMessage<StopTurnRequest> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 38);
+  messageDesc(file_navi_v1_room, 42);
 
 /**
  * @generated from message navi.v1.StopTurnResponse
@@ -1499,7 +1668,7 @@ export type StopTurnResponse = Message<"navi.v1.StopTurnResponse"> & {
  * Use `create(StopTurnResponseSchema)` to create a new message.
  */
 export const StopTurnResponseSchema: GenMessage<StopTurnResponse> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 39);
+  messageDesc(file_navi_v1_room, 43);
 
 /**
  * @generated from message navi.v1.ListMessagesRequest
@@ -1538,7 +1707,7 @@ export type ListMessagesRequest = Message<"navi.v1.ListMessagesRequest"> & {
  * Use `create(ListMessagesRequestSchema)` to create a new message.
  */
 export const ListMessagesRequestSchema: GenMessage<ListMessagesRequest> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 40);
+  messageDesc(file_navi_v1_room, 44);
 
 /**
  * @generated from message navi.v1.ListMessagesResponse
@@ -1555,6 +1724,23 @@ export type ListMessagesResponse = Message<"navi.v1.ListMessagesResponse"> & {
    * @generated from field: uint64 next = 2;
    */
   next: bigint;
+
+  /**
+   * cursor is the newest stream sequence when the page was read. A Feed
+   * after it passes every event that came after the page, and so misses none.
+   *
+   * @generated from field: uint64 cursor = 3;
+   */
+  cursor: bigint;
+
+  /**
+   * running are the thread's turn_started event and its latest turn_progress
+   * event while a turn runs, so that a page shows a reply in the making. They
+   * are empty when no turn runs.
+   *
+   * @generated from field: repeated navi.v1.RoomEvent running = 4;
+   */
+  running: RoomEvent[];
 };
 
 /**
@@ -1562,7 +1748,7 @@ export type ListMessagesResponse = Message<"navi.v1.ListMessagesResponse"> & {
  * Use `create(ListMessagesResponseSchema)` to create a new message.
  */
 export const ListMessagesResponseSchema: GenMessage<ListMessagesResponse> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 41);
+  messageDesc(file_navi_v1_room, 45);
 
 /**
  * @generated from message navi.v1.FeedRequest
@@ -1593,7 +1779,7 @@ export type FeedRequest = Message<"navi.v1.FeedRequest"> & {
  * Use `create(FeedRequestSchema)` to create a new message.
  */
 export const FeedRequestSchema: GenMessage<FeedRequest> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 42);
+  messageDesc(file_navi_v1_room, 46);
 
 /**
  * @generated from message navi.v1.FeedResponse
@@ -1624,7 +1810,7 @@ export type FeedResponse = Message<"navi.v1.FeedResponse"> & {
  * Use `create(FeedResponseSchema)` to create a new message.
  */
 export const FeedResponseSchema: GenMessage<FeedResponse> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 43);
+  messageDesc(file_navi_v1_room, 47);
 
 /**
  * @generated from message navi.v1.FeedEntry
@@ -1648,7 +1834,7 @@ export type FeedEntry = Message<"navi.v1.FeedEntry"> & {
  * Use `create(FeedEntrySchema)` to create a new message.
  */
 export const FeedEntrySchema: GenMessage<FeedEntry> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 44);
+  messageDesc(file_navi_v1_room, 48);
 
 /**
  * Role is what a member may do in a room.

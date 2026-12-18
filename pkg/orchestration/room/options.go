@@ -47,6 +47,13 @@ type Options struct {
 	// Permissions decides the agent's permission requests. Nil allows every
 	// request.
 	Permissions func(ctx workflow.Context, thread *Thread, request p7.PermissionRequest) (p7.PermissionDecision, error)
+	// Frames reads the frames of a session, which lets the room publish
+	// TurnProgress events while a turn runs. Nil publishes none. It must read
+	// the stream the core workers publish to.
+	Frames FrameReader
+	// ProgressInterval is the least time between two TurnProgress events of
+	// a turn. Zero is DefaultProgressInterval.
+	ProgressInterval time.Duration
 	// Agent is the name shown on the agent's messages.
 	Agent string
 	// Activities are the app's own activities, by name, for its tools and
@@ -171,6 +178,12 @@ func Register(registry Registry, options Options) error {
 	registry.RegisterActivity(ActivityTranscript, func(ctx context.Context, request TranscriptRequest) (*Transcript, error) {
 		return options.Log.transcript(ctx, request)
 	})
+	registry.RegisterActivity(ActivityMessage, func(ctx context.Context, request MessageRequest) (*RoomMessage, error) {
+		return options.Log.message(ctx, request)
+	})
+	if options.Frames != nil {
+		registry.RegisterActivity(ActivityProgress, options.progress)
+	}
 	// In name order, so that two workers register alike.
 	for _, name := range sortedKeys(options.Activities) {
 		registry.RegisterActivity(name, options.Activities[name])

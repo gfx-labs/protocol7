@@ -84,40 +84,31 @@ const (
 // message that the thread's log does not have.
 const ErrorMessageNotFound = "MessageNotFound"
 
-// transcript reads the room's log for the thread's messages up to a message.
+// transcript reads the room's log for the thread's messages up to a message,
+// as they stand now: edited, and with the deleted ones left out.
 func (l *Log) transcript(ctx context.Context, request TranscriptRequest) (*Transcript, error) {
-	var found *RoomMessage
-	var before []*RoomMessage
-	err := l.rooms.Scan(ctx, request.Room, func(entry stream.Entry) error {
-		if found != nil {
-			return nil
-		}
-		event, err := decode(entry)
-		if err != nil {
-			return err
-		}
-		message := event.GetMessagePosted()
-		if message == nil || message.GetThread() != request.Thread {
-			return nil
-		}
-		if message.GetId() == request.Message {
-			found = message
-			return nil
-		}
-		before = append(before, message)
-		return nil
-	})
+	fold, err := l.fold(ctx, request.Room, request.Thread)
 	if err != nil {
 		return nil, err
 	}
-	if found == nil {
+	target := fold.byID[request.Message]
+	if target == nil || target.deleted {
 		return nil, temporal.NewNonRetryableApplicationError(
 			fmt.Sprintf("thread %s of room %s has no message %s", request.Thread, request.Room, request.Message), ErrorMessageNotFound, nil)
+	}
+	var before []*RoomMessage
+	for _, entry := range fold.messages {
+		if entry == target {
+			break
+		}
+		if !entry.deleted {
+			before = append(before, entry.message)
+		}
 	}
 	if extra := len(before) - transcriptKept; extra > 0 {
 		before = before[extra:]
 	}
-	out := Transcript{Message: found}
+	out := Transcript{Message: target.message}
 	for _, message := range before {
 		out.Before = append(out.Before, shorten(message))
 	}
@@ -133,4 +124,159 @@ func shorten(message *RoomMessage) *RoomMessage {
 		}
 	}
 	return short
+}
+
+// ErrorMessageDeleted is the type of the application error of an edit or a
+// delete of a message that was deleted.
+const ErrorMessageDeleted = "MessageDeleted"
+
+// posted is a message of a thread with what happened to it since.
+type posted struct {
+	message *RoomMessage
+	// seq is the sequence of the event that posted it.
+	seq     uint64
+	deleted bool
+}
+
+// threadFold folds the events of a room into one thread's messages, in the order
+// they were posted: an edit replaces a message's parts and a delete removes
+// it.
+type threadFold struct {
+	thread   string
+	messages []*posted
+	byID     map[string]*posted
+	// running are the turn_started event of the turn that runs and the latest
+	// turn_progress event of it.
+	running []*RoomEvent
+}
+
+func newThreadFold(thread string) *threadFold {
+	return &threadFold{thread: thread, byID: map[string]*posted{}}
+}
+
+func (f *threadFold) apply(seq uint64, event *RoomEvent) {
+	if event.GetThread() != f.thread {
+		return
+	}
+	switch {
+	case event.GetMessagePosted() != nil:
+		message := event.GetMessagePosted()
+		if _, ok := f.byID[message.Id]; ok {
+			return
+		}
+		entry := &posted{message: message, seq: seq}
+		f.messages = append(f.messages, entry)
+		f.byID[message.Id] = entry
+	case event.GetMessageEdited() != nil:
+		edit := event.GetMessageEdited()
+		if entry := f.byID[edit.Message]; entry != nil && !entry.deleted {
+			entry.message = proto.Clone(entry.message).(*RoomMessage)
+			entry.message.Parts, entry.message.Edited = edit.Parts, edit.Edited
+		}
+	case event.GetMessageDeleted() != nil:
+		if entry := f.byID[event.GetMessageDeleted().Message]; entry != nil {
+			entry.deleted = true
+		}
+	case event.GetTurnStarted() != nil:
+		f.running = []*RoomEvent{event}
+	case event.GetTurnProgress() != nil:
+		if len(f.running) > 0 && f.running[0].GetTurnStarted().GetTurn() == event.GetTurnProgress().Turn {
+			f.running = []*RoomEvent{f.running[0], event}
+		}
+	case event.GetTurnEnded() != nil:
+		f.running = nil
+	}
+}
+
+func (l *Log) fold(ctx context.Context, room, thread string) (*threadFold, error) {
+	fold := newThreadFold(thread)
+	err := l.rooms.Scan(ctx, room, func(entry stream.Entry) error {
+		event, err := decode(entry)
+		if err != nil {
+			return err
+		}
+		fold.apply(entry.Seq, event)
+		return nil
+	})
+	return fold, err
+}
+
+const (
+	// DefaultPage and MaxPage are how many messages Messages returns when the
+	// caller asks for none, and the most it returns.
+	DefaultPage = 50
+	MaxPage     = 200
+)
+
+// Page is a page of a thread's messages.
+type Page struct {
+	// Messages are oldest first.
+	Messages []*RoomMessage
+	// Next is the cursor of the next older page, 0 when there is none.
+	Next uint64
+	// Cursor is the newest stream sequence at the time the page was read: a
+	// reader of the log after it misses nothing that came after the page.
+	Cursor uint64
+	// Running are the events of the turn that runs, if one does: its
+	// turn_started and its latest turn_progress.
+	Running []*RoomEvent
+}
+
+// Messages returns a page of one thread's messages, oldest first, as they
+// stand now (edited, and with the deleted ones left out). before is the
+// cursor: only messages posted before that stream sequence are returned, and
+// 0 starts at the newest. The page is read from the room's whole log, so its
+// cost grows with the room: an index over the log would replace this.
+func (l *Log) Messages(ctx context.Context, room, thread string, before uint64, limit int) (*Page, error) {
+	if limit <= 0 {
+		limit = DefaultPage
+	}
+	limit = min(limit, MaxPage)
+	cursor, err := l.Newest(ctx)
+	if err != nil {
+		return nil, err
+	}
+	fold, err := l.fold(ctx, room, thread)
+	if err != nil {
+		return nil, err
+	}
+	page := &Page{Cursor: cursor, Running: fold.running}
+	var kept []*posted
+	for _, entry := range fold.messages {
+		if !entry.deleted && (before == 0 || entry.seq < before) {
+			kept = append(kept, entry)
+		}
+	}
+	if extra := len(kept) - limit; extra > 0 {
+		page.Next = kept[extra].seq
+		kept = kept[extra:]
+	}
+	for _, entry := range kept {
+		page.Messages = append(page.Messages, entry.message)
+	}
+	return page, nil
+}
+
+// MessageRequest is the input of ActivityMessage.
+type MessageRequest struct {
+	Room    string `json:"room"`
+	Thread  string `json:"thread"`
+	Message string `json:"message"`
+}
+
+// message is one message of a thread as it stands now.
+func (l *Log) message(ctx context.Context, request MessageRequest) (*RoomMessage, error) {
+	fold, err := l.fold(ctx, request.Room, request.Thread)
+	if err != nil {
+		return nil, err
+	}
+	entry := fold.byID[request.Message]
+	switch {
+	case entry == nil:
+		return nil, temporal.NewNonRetryableApplicationError(
+			fmt.Sprintf("thread %s of room %s has no message %s", request.Thread, request.Room, request.Message), ErrorMessageNotFound, nil)
+	case entry.deleted:
+		return nil, temporal.NewNonRetryableApplicationError(fmt.Sprintf("message %s was deleted", request.Message), ErrorMessageDeleted, nil)
+	}
+	return entry.message, nil
 }

@@ -194,6 +194,9 @@ message RoomMessage {
   bool quiet = 6;
   repeated ExternalRef external = 7;
   google.protobuf.Timestamp time = 8;
+  // edited is when the parts were last replaced, unset for a message that was
+  // not edited.
+  google.protobuf.Timestamp edited = 9;
 }
 
 // ThreadOrigin says which message a thread was forked from.
@@ -209,6 +212,10 @@ message ThreadRef {
   string root = 2;
   ThreadOrigin forked_from = 3;
   google.protobuf.Timestamp created = 4;
+  // title is the start of the root message's text, for a list of threads.
+  string title = 5;
+  // author is the login or name of the root message's author.
+  string author = 6;
 }
 
 // Receipt is the first result of a post or a fork, which a retry with the
@@ -312,6 +319,10 @@ message RoomEvent {
     // room_changed holds the room as it is after a change of its settings,
     // members or bindings.
     RoomChanged room_changed = 14;
+    // turn_progress is what a running turn has produced so far.
+    TurnProgress turn_progress = 15;
+    MessageEdited message_edited = 16;
+    MessageDeleted message_deleted = 17;
   }
 }
 
@@ -338,6 +349,42 @@ message TurnEnded {
   // reply is the ID of the agent's message, empty when the turn ended with no
   // text.
   string reply = 4;
+}
+
+// TurnProgress is the reply of a running turn as far as it is written, sent
+// at most every few seconds while the turn runs. The next one replaces it, and
+// the agent's message, when the turn ends, replaces the last.
+message TurnProgress {
+  string turn = 1;
+  // text is the agent's message text so far. When it is longer than the
+  // event keeps, it is the end of it and truncated is set.
+  string text = 2;
+  bool truncated = 3;
+  // tools are the turn's tool calls so far, in the order they began.
+  repeated ToolProgress tools = 4;
+}
+
+// ToolProgress is a tool call of a running turn. It holds what a person
+// watching needs and none of the call's input or output.
+message ToolProgress {
+  string id = 1;
+  string title = 2;
+  string kind = 3;
+  // status is pending, in_progress, completed or failed, as ACP says it.
+  string status = 4;
+}
+
+// MessageEdited replaces the parts of a message. The event's thread names the
+// message's thread.
+message MessageEdited {
+  string message = 1;
+  repeated Part parts = 2;
+  google.protobuf.Timestamp edited = 3;
+}
+
+// MessageDeleted removes a message.
+message MessageDeleted {
+  string message = 1;
 }
 
 message RoomChanged {
@@ -483,6 +530,13 @@ message ListMessagesResponse {
   repeated RoomMessage messages = 1;
   // next is the cursor for the next older page, zero at the start.
   uint64 next = 2;
+  // cursor is the newest stream sequence when the page was read. A Feed
+  // after it passes every event that came after the page, and so misses none.
+  uint64 cursor = 3;
+  // running are the thread's turn_started event and its latest turn_progress
+  // event while a turn runs, so that a page shows a reply in the making. They
+  // are empty when no turn runs.
+  repeated RoomEvent running = 4;
 }
 
 message FeedRequest {
