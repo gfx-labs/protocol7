@@ -247,6 +247,10 @@ func openSession(ctx workflow.Context, spec SessionSpec, taskQueue string) (*Ses
 	return &Session{ID: handle.ID, TaskQueue: handle.TaskQueue, Inputs: handle.Inputs, Reports: box != nil, Pod: pod.Name, Pool: spec.Pool}, nil
 }
 
+// ErrorModelRefused is the type of the application error that a turn fails
+// with when the harness accepts none of TextPrompt.Models.
+const ErrorModelRefused = domain.ErrorModelRefused
+
 // ErrorSessionNotFound is the type of the application error that a turn
 // fails with when its session has no record on the machine that holds it: the
 // directory was lost (a volume that was replaced) and no snapshot restored it.
@@ -350,6 +354,12 @@ type TextPrompt struct {
 	// TurnID identifies the turn. Empty makes one. A caller that names it
 	// can find the turn among the session's events.
 	TurnID string
+	// Models are the models this turn may use, in order of preference, in the
+	// form of SessionSpec.Models. Before the prompt the harness is asked, with
+	// ACP session/set_config_option on its "model" option, for the first it
+	// accepts, and the turn fails when it accepts none. Empty leaves the
+	// session's model as it is, which stays set from an earlier turn.
+	Models []string
 	// Timeout bounds the turn. Zero is 2 hours.
 	Timeout time.Duration
 	// Retry is the retry policy of the turn's activity. Nil is ten attempts
@@ -370,7 +380,7 @@ func PromptTextFuture(ctx workflow.Context, session *Session, prompt TextPrompt)
 		settable.SetError(errors.New("prompt: no session"))
 		return future
 	}
-	request := domain.TurnRequest{Session: session.ID, Turn: prompt.TurnID, Context: prompt.Context, Prompt: prompt.Text}
+	request := domain.TurnRequest{Session: session.ID, Turn: prompt.TurnID, Context: prompt.Context, Prompt: prompt.Text, Models: prompt.Models}
 	if request.Turn == "" {
 		// Recorded in history, so a retried activity runs the same turn and
 		// never prompts twice.

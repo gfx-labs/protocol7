@@ -15,6 +15,9 @@ const (
 	ErrorSessionNotFound = "SessionNotFound"
 	// ErrorHarnessStopped is retryable: the workflow's retry policy decides how often.
 	ErrorHarnessStopped = "HarnessStopped"
+	// ErrorModelRefused is non-retryable: the harness accepts none of the
+	// models a turn may use, and asking again gets the same answer.
+	ErrorModelRefused = "ModelRefused"
 )
 
 // Activity names of the core worker.
@@ -157,6 +160,10 @@ type TurnRequest struct {
 	// person's message.
 	Context string `json:"context,omitempty"`
 	Prompt  string `json:"prompt"`
+	// Models are the models this turn may use, in order of preference, in the
+	// form of SessionRequest.Models. The first the harness accepts is set
+	// before the prompt is sent. Empty leaves the session's model alone.
+	Models []string `json:"models,omitempty"`
 }
 
 // Stop reasons protocol7 adds to those of ACP.

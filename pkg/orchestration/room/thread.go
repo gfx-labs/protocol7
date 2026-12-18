@@ -1,0 +1,461 @@
+package room
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"go.temporal.io/sdk/temporal"
+	"go.temporal.io/sdk/workflow"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/gfx-labs/protocol7/pkg/domain/navi"
+	"github.com/gfx-labs/protocol7/pkg/orchestration/upgrade"
+	"github.com/gfx-labs/protocol7/pkg/p7"
+	"github.com/gfx-labs/protocol7/pkg/support/prompt"
+	naviv1 "github.com/gfx-labs/protocol7/pkg/transport/naviapi/navi/v1"
+)
+
+const (
+	// historyKept is how many exchanges a thread keeps to brief a new
+	// conversation, and historyText bounds each message and each reply. The
+	// state is a workflow input and a query result, so it stays small.
+	historyKept = 8
+	historyText = 1200
+)
+
+// turnRetry keeps p7's ten attempts, which carry a turn across a worker
+// restart, but reports a harness that cannot start at once: the thread stays
+// open and the next message tries again.
+var turnRetry = &temporal.RetryPolicy{
+	InitialInterval: 2 * time.Second, BackoffCoefficient: 2, MaximumInterval: time.Minute, MaximumAttempts: 10,
+	NonRetryableErrorTypes: []string{p7.ErrorHarnessStopped},
+}
+
+// ErrorSessionLost is the type of the error of a turn whose session was lost
+// and could not be opened again.
+const ErrorSessionLost = "SessionLost"
+
+// threadRun is one run of a thread.
+type threadRun struct {
+	state   *ThreadState
+	options Options
+	view    *Thread
+	// session is the open session, mirrored in state.Session.
+	session *p7.Session
+	tools   []p7.Tool
+	// cancelTurn is set while a turn runs.
+	cancelTurn workflow.CancelFunc
+	closing    bool
+}
+
+// NewThread is the thread workflow with the options. Register registers it
+// under ThreadWorkflowName. A replayer registers it the same way.
+//
+// A thread holds the messages that wait for the agent, one ACP session and the
+// last exchanges. A message that comes while a turn runs waits, and the next
+// turn answers everything that waits, each message with its author. The
+// session stays between turns and is closed after the room's idle limit.
+func NewThread(options Options) func(workflow.Context, *ThreadState) error {
+	return func(ctx workflow.Context, state *ThreadState) error {
+		if state == nil || state.Id == "" || state.Room == "" {
+			return errors.New("a thread needs an ID and a room")
+		}
+		run := &threadRun{state: state, options: options, view: &Thread{state: state}, session: navi.SessionOf(state.Session)}
+		return run.run(ctx)
+	}
+}
+
+func (t *threadRun) sessions() []string {
+	if t.session == nil {
+		return nil
+	}
+	return []string{t.session.ID}
+}
+
+func (t *threadRun) syncSession() { t.state.Session = navi.SessionMessage(t.session) }
+
+func (t *threadRun) run(ctx workflow.Context) error {
+	state := t.state
+	if err := workflow.SetQueryHandler(ctx, QueryThread, func() (*ThreadState, error) { return state, nil }); err != nil {
+		return err
+	}
+	if t.options.Tools != nil {
+		t.tools = t.options.Tools(t.view)
+	}
+	// The session's agent calls these. A call from any other session is
+	// refused before it enters history.
+	if len(t.tools) > 0 {
+		if err := p7.HandleTools(ctx, t.tools, t.sessions); err != nil {
+			return err
+		}
+	}
+	if t.options.Permissions != nil {
+		if err := p7.HandlePermissions(ctx, t.decide, t.sessions); err != nil {
+			return err
+		}
+	}
+
+	inbound := workflow.GetSignalChannel(ctx, SignalInbound)
+	stops := workflow.GetSignalChannel(ctx, SignalStop)
+	// Signals are taken as they arrive, also while a turn runs, so that the
+	// state always shows what waits.
+	workflow.Go(ctx, func(ctx workflow.Context) {
+		selector := workflow.NewSelector(ctx)
+		onReceive(ctx, selector, inbound, t.take)
+		onReceive(ctx, selector, stops, t.stop)
+		cancelled := false
+		selector.AddReceive(ctx.Done(), func(workflow.ReceiveChannel, bool) { cancelled = true })
+		for !cancelled {
+			selector.Select(ctx)
+		}
+		t.closing = true
+	})
+
+	for !t.closing {
+		state.Status = StatusIdle
+		timeout := upgradeWake
+		if t.session != nil {
+			timeout = min(timeout, t.idleRemaining(ctx))
+		}
+		woken := t.waiting()
+		if timeout > 0 && !woken {
+			var err error
+			if woken, err = workflow.AwaitWithTimeout(ctx, timeout, func() bool { return t.closing || t.waiting() }); err != nil {
+				break
+			}
+		}
+		if t.closing {
+			break
+		}
+		if !woken {
+			if t.session != nil && t.idleRemaining(ctx) <= 0 {
+				t.closeIdle(ctx)
+			}
+			if upgrade.Due(ctx) {
+				// No turn runs, so no tool call is expected. One that is still
+				// being answered finishes first.
+				if err := workflow.Await(ctx, func() bool { return workflow.AllHandlersFinished(ctx) }); err != nil {
+					break
+				}
+				// Take what the server already delivered, so no signal is
+				// lost between this run and the next.
+				drain(inbound, t.take)
+				drain(stops, t.stop)
+				if !t.closing && !t.waiting() {
+					t.syncSession()
+					return upgrade.ContinueAsNew(ctx, ThreadWorkflowName, state)
+				}
+			}
+			continue
+		}
+		t.answer(ctx)
+	}
+
+	state.Status = StatusClosing
+	// The thread may be ending because the workflow was cancelled. The
+	// session is closed all the same.
+	closeCtx, _ := workflow.NewDisconnectedContext(ctx)
+	if t.session != nil {
+		if err := t.session.Close(closeCtx); err != nil {
+			state.Status, state.Error = StatusClosed, Cause(err)
+			return err
+		}
+		t.session = nil
+		t.syncSession()
+	}
+	state.Status = StatusClosed
+	return ctx.Err()
+}
+
+// take queues a message the room handed over.
+func (t *threadRun) take(message *Inbound) {
+	if message.GetMessage().GetId() == "" || slices.ContainsFunc(t.state.Queue, func(queued *Inbound) bool {
+		return queued.Message.Id == message.Message.Id
+	}) {
+		return
+	}
+	t.state.Queue = append(t.state.Queue, message)
+	if limit := message.GetIdleLimit(); limit != nil {
+		t.state.IdleLimit = limit
+	}
+}
+
+// stop ends the running turn. The messages that wait stay, unless the stop
+// says to drop them.
+func (t *threadRun) stop(request *StopTurnRequest) {
+	if request.GetDiscard() {
+		t.state.Queue = nil
+	}
+	if t.cancelTurn != nil {
+		t.cancelTurn()
+	}
+}
+
+// waiting is true when a message that is not quiet waits.
+func (t *threadRun) waiting() bool {
+	return slices.ContainsFunc(t.state.Queue, func(queued *Inbound) bool { return !queued.Message.GetQuiet() })
+}
+
+func (t *threadRun) idleLimit() time.Duration {
+	if limit := t.state.IdleLimit.AsDuration(); limit > 0 {
+		return limit
+	}
+	return DefaultIdleLimit
+}
+
+// idleRemaining is how long the session may stay open with no turn.
+func (t *threadRun) idleRemaining(ctx workflow.Context) time.Duration {
+	return t.state.LastActive.AsTime().Add(t.idleLimit()).Sub(workflow.Now(ctx))
+}
+
+// closeIdle closes the session that no turn has used for the idle limit. Its
+// workspace goes with it: the next message opens a session again and briefs
+// it with the last exchanges. A session that fails to close stays, and the
+// close is tried again after another idle limit.
+func (t *threadRun) closeIdle(ctx workflow.Context) {
+	t.state.Status = StatusClosing
+	if err := t.session.Close(ctx); err != nil {
+		workflow.GetLogger(ctx).Warn("close the idle session", "thread", t.state.Id, "session", t.session.ID, "error", err)
+		t.state.LastActive = timestamppb.New(workflow.Now(ctx))
+		return
+	}
+	t.session = nil
+	t.state.Briefed = false
+	t.syncSession()
+}
+
+func (t *threadRun) decide(ctx workflow.Context, request p7.PermissionRequest) (p7.PermissionDecision, error) {
+	return t.options.Permissions(ctx, t.view, request)
+}
+
+// spec is the session's spec: the app's template with the thread's tools and
+// permissions, and the identity's models when the template names none.
+func (t *threadRun) spec(lead *Inbound) p7.SessionSpec {
+	spec := t.options.Session(t.view)
+	spec.Tools = t.tools
+	spec.Permissions = nil
+	if t.options.Permissions != nil {
+		spec.Permissions = t.decide
+	}
+	if len(spec.Models) == 0 {
+		spec.Models = slices.Clone(lead.Models)
+	}
+	return spec
+}
+
+// answer runs the turn that answers what waits.
+func (t *threadRun) answer(ctx workflow.Context) {
+	state := t.state
+	queue := state.Queue
+	state.Queue = nil
+	lead := queue[slices.IndexFunc(queue, func(queued *Inbound) bool { return !queued.Message.GetQuiet() })]
+	state.Turns++
+	turnID := fmt.Sprintf("%s-%d", state.Id, state.Turns)
+	state.CurrentTurn, state.Credentials, state.Status = turnID, lead.Credentials, StatusRunning
+	state.Error = ""
+
+	turnCtx, cancel := workflow.WithCancel(ctx)
+	t.cancelTurn = cancel
+	var messages []*RoomMessage
+	var ids []string
+	for _, queued := range queue {
+		messages = append(messages, queued.Message)
+		ids = append(ids, queued.Message.Id)
+	}
+	_ = publish(ctx, &RoomEvent{Room: state.Room, Thread: state.Id, Event: &naviv1.RoomEvent_TurnStarted{TurnStarted: &naviv1.TurnStarted{
+		Turn: turnID, Messages: ids, OnBehalfOf: lead.OnBehalfOf, Models: lead.Models,
+	}}})
+
+	turn, err := t.runTurn(turnCtx, ctx, turnID, lead, messages)
+	t.cancelTurn = nil
+	cancel()
+
+	ended := &naviv1.TurnEnded{Turn: turnID, StopReason: turn.StopReason}
+	switch {
+	case err == nil && turn.StopReason == p7.StopFailed:
+		ended.Error = failedTurnError(turn)
+	case err == nil && turn.StopReason == p7.StopInterrupted:
+		ended.Error = "the session's processes stopped during the turn"
+		if turn.Failure != nil && turn.Failure.Message != "" {
+			ended.Error = turn.Failure.Message
+		}
+	case err != nil && temporal.IsCanceledError(err):
+		// The stop came before the turn started: nothing was sent.
+		ended.StopReason = p7.StopCancelled
+	case err != nil:
+		ended.StopReason, ended.Error = p7.StopFailed, Cause(err)
+	}
+	state.Error = ended.Error
+	if turn.Text != "" && err == nil {
+		if replyID, err := newID(ctx); err == nil {
+			reply := &RoomMessage{
+				Id: replyID, Room: state.Room, Thread: state.Id, Time: timestamppb.New(workflow.Now(ctx)),
+				Author: &Author{Kind: AuthorAgent, Name: t.options.Agent}, Parts: Text(turn.Text),
+			}
+			if publish(ctx, &RoomEvent{Room: state.Room, Thread: state.Id, Event: &naviv1.RoomEvent_MessagePosted{MessagePosted: reply}}) == nil {
+				ended.Reply = replyID
+			}
+		}
+	}
+	_ = publish(ctx, &RoomEvent{Room: state.Room, Thread: state.Id, Event: &naviv1.RoomEvent_TurnEnded{TurnEnded: ended}})
+
+	if err == nil {
+		// The conversation has the exchange now, and a fork's transcript
+		// is part of it.
+		state.Briefed = true
+		state.Transcript = nil
+		if turn.StopReason != p7.StopCancelled && turn.StopReason != p7.StopInterrupted {
+			t.keepExchange(messages, turn.Text)
+		}
+	}
+	state.CurrentTurn, state.Credentials = "", ""
+	state.LastActive = timestamppb.New(workflow.Now(ctx))
+	t.syncSession()
+}
+
+// runTurn opens the session if there is none and prompts it. A session that is
+// found lost is opened again and the turn runs in a new conversation.
+func (t *threadRun) runTurn(turnCtx, ctx workflow.Context, turnID string, lead *Inbound, messages []*RoomMessage) (p7.Turn, error) {
+	state := t.state
+	if t.session == nil {
+		state.Status = StatusOpening
+		session, err := p7.OpenSession(turnCtx, t.spec(lead))
+		state.Status = StatusRunning
+		if err != nil {
+			return p7.Turn{}, err
+		}
+		t.session = session
+		t.syncSession()
+	}
+	request, err := t.prompt(ctx, turnID, lead, messages, "")
+	if err != nil {
+		return p7.Turn{}, err
+	}
+	turn, err := p7.PromptText(turnCtx, t.session, request)
+	if err == nil || !p7.IsSessionNotFound(err) || ctx.Err() != nil || turnCtx.Err() != nil {
+		return turn, err
+	}
+
+	// The session has no record on its machine (its volume was replaced and
+	// no snapshot restored it). Opening it again from the app's template
+	// starts a new conversation in the same session, which is briefed with
+	// what the thread kept.
+	logger := workflow.GetLogger(ctx)
+	logger.Warn("the session was lost: opening it again with a new conversation", "thread", state.Id, "session", t.session.ID, "exchanges", len(state.History))
+	state.Status = StatusOpening
+	err = t.session.Reopen(turnCtx, t.spec(lead))
+	state.Status = StatusRunning
+	if err != nil {
+		logger.Error("the lost session could not be opened again", "thread", state.Id, "session", t.session.ID, "error", err)
+		return turn, temporal.NewNonRetryableApplicationError("the session was lost and could not be opened again: "+Cause(err), ErrorSessionLost, err)
+	}
+	t.syncSession()
+	state.Recoveries++
+	state.Briefed = false
+	request, err = t.prompt(ctx, turnID, lead, messages, BriefLost)
+	if err != nil {
+		return p7.Turn{}, err
+	}
+	return p7.PromptText(turnCtx, t.session, request)
+}
+
+// prompt asks the app for the turn's text. lost is BriefLost when the turn
+// runs again in a conversation that replaced a lost one.
+func (t *threadRun) prompt(ctx workflow.Context, turnID string, lead *Inbound, messages []*RoomMessage, reason BriefReason) (p7.TextPrompt, error) {
+	state := t.state
+	turn := &Turn{
+		Room: state.Room, Thread: state.Id, Messages: messages, Identity: lead.Message.GetAuthor(),
+		Models: slices.Clone(lead.Models), Credentials: lead.Credentials, NewConversation: !state.Briefed,
+	}
+	if lead.OnBehalfOf != "" && turn.Identity.GetLogin() != lead.OnBehalfOf {
+		// The copy that roots a fork is said by someone else.
+		turn.Identity = &Author{Kind: AuthorHuman, Login: lead.OnBehalfOf}
+	}
+	if turn.NewConversation {
+		switch {
+		case len(state.Transcript) > 0:
+			turn.Brief = &Briefing{Reason: BriefFork, Transcript: slices.Clone(state.Transcript), ForkedFrom: state.ForkedFrom}
+		case len(state.History) > 0:
+			if reason == "" {
+				reason = BriefIdle
+			}
+			turn.Brief = &Briefing{Reason: reason, History: slices.Clone(state.History)}
+		}
+	}
+	made, err := t.options.Prompt(ctx, turn)
+	if err != nil {
+		return p7.TextPrompt{}, err
+	}
+	if strings.TrimSpace(made.Text) == "" {
+		return p7.TextPrompt{}, temporal.NewNonRetryableApplicationError("the app's prompt for the turn has no text", "EmptyPrompt", nil)
+	}
+	return p7.TextPrompt{Text: made.Text, Context: made.Context, TurnID: turnID, Models: slices.Clone(lead.Models), Retry: turnRetry}, nil
+}
+
+// keepExchange adds one exchange to the thread's history, which holds the
+// last historyKept of them, each cut short.
+func (t *threadRun) keepExchange(messages []*RoomMessage, reply string) {
+	var asked []string
+	for _, message := range messages {
+		asked = append(asked, message.GetAuthor().GetName()+": "+Plain(message))
+	}
+	t.state.History = append(t.state.History, &Exchange{
+		Message: prompt.Truncate(strings.Join(asked, "\n"), historyText),
+		Text:    prompt.Truncate(reply, historyText),
+	})
+	if extra := len(t.state.History) - historyKept; extra > 0 {
+		t.state.History = t.state.History[extra:]
+	}
+}
+
+// failedTurnError says why a turn the agent ended with an error failed.
+func failedTurnError(turn p7.Turn) string {
+	if turn.Failure == nil || turn.Failure.Message == "" {
+		return "the agent's turn failed"
+	}
+	failure := turn.Failure
+	var details []string
+	for _, detail := range []string{failure.Kind, failure.Account, failure.Model} {
+		if detail != "" {
+			details = append(details, detail)
+		}
+	}
+	if len(details) == 0 {
+		return failure.Message
+	}
+	return failure.Message + " (" + strings.Join(details, ", ") + ")"
+}
+
+// Cause is what a person is told about a failed step: the message of the
+// error the activity returned, without Temporal's description of the activity.
+func Cause(err error) string {
+	if application, ok := errors.AsType[*temporal.ApplicationError](err); ok {
+		return application.Message()
+	}
+	return err.Error()
+}
+
+// drain reads every buffered value from ch into a fresh variable and passes
+// each to fn.
+func drain[T any](ch workflow.ReceiveChannel, fn func(T)) {
+	for {
+		var value T
+		if !ch.ReceiveAsync(&value) {
+			return
+		}
+		fn(value)
+	}
+}
+
+// onReceive adds a typed receive handler to selector, decoding each value into
+// a fresh variable.
+func onReceive[T any](ctx workflow.Context, selector workflow.Selector, ch workflow.ReceiveChannel, fn func(T)) {
+	selector.AddReceive(ch, func(channel workflow.ReceiveChannel, _ bool) {
+		var value T
+		channel.Receive(ctx, &value)
+		fn(value)
+	})
+}

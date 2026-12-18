@@ -39,6 +39,10 @@ const (
 // keeps running, and a repeated RunTurn with the same turn ID picks it up.
 var ErrDetached = errors.New("detached from a running turn")
 
+// ErrModelRefused is returned by RunTurn when the harness accepts none of the
+// models the turn may use.
+var ErrModelRefused = errors.New("the harness accepts none of the turn's models")
+
 // ErrClosed is returned for a session that was closed.
 var ErrClosed = errors.New("the session is closed")
 
@@ -396,6 +400,9 @@ func (m *Manager) runTurn(ctx context.Context, request domain.TurnRequest, contr
 		if err := p.catchUp(background); err != nil {
 			return none, err
 		}
+		if err := setModels(ctx, client, rec.ACPSession, request.Models); err != nil {
+			return none, fmt.Errorf("turn %s of session %s: %w", request.Turn, rec.ID, err)
+		}
 		prompt, err := promptRequest(rec.ACPSession, request, seed)
 		if err != nil {
 			return none, err
@@ -473,6 +480,27 @@ func (m *Manager) runTurn(ctx context.Context, request domain.TurnRequest, contr
 			}
 		}
 	}
+}
+
+// setModels sets the first of models that the harness accepts. A harness that
+// is gone or fails in another way than refusing the model is an error of its
+// own, which the turn's retries may get past.
+func setModels(ctx context.Context, client *acpshim.Client, acpSession string, models []string) error {
+	var refusals []string
+	for _, model := range models {
+		err := client.SetModel(ctx, acpSession, model)
+		if err == nil {
+			return nil
+		}
+		if _, answered := errors.AsType[*acp.RequestError](err); !answered {
+			return err
+		}
+		refusals = append(refusals, fmt.Sprintf("%s: %v", model, err))
+	}
+	if len(refusals) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: %s", ErrModelRefused, strings.Join(refusals, "; "))
 }
 
 var errInterrupted = errors.New("the session's processes stopped during the turn")

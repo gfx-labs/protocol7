@@ -86,6 +86,8 @@ func classify(err error) error {
 		return nil
 	case errors.Is(err, session.ErrClosed):
 		return temporal.NewNonRetryableApplicationError(err.Error(), domain.ErrorSessionClosed, err)
+	case errors.Is(err, session.ErrModelRefused):
+		return temporal.NewNonRetryableApplicationError(err.Error(), domain.ErrorModelRefused, err)
 	case errors.Is(err, os.ErrNotExist):
 		return temporal.NewNonRetryableApplicationError(err.Error(), domain.ErrorSessionNotFound, err)
 	case errors.Is(err, session.ErrHarnessStopped):

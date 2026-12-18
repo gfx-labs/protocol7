@@ -51,14 +51,9 @@ var errNotConnected = errors.New("the session frame stream is not connected")
 
 // Connect dials NATS and creates the stream if it does not exist.
 func (s *Stream) Connect(ctx context.Context) error {
-	connection, err := nats.Connect(s.url, nats.Name("protocol7"), nats.MaxReconnects(-1))
+	connection, js, err := dial(s.url)
 	if err != nil {
-		return fmt.Errorf("connect to NATS at %s: %w", s.url, err)
-	}
-	js, err := jetstream.New(connection)
-	if err != nil {
-		connection.Close()
-		return fmt.Errorf("open JetStream: %w", err)
+		return err
 	}
 	created, err := js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
 		Name:       Name,
@@ -74,6 +69,21 @@ func (s *Stream) Connect(ctx context.Context) error {
 	}
 	s.connection, s.jetstream, s.stream = connection, js, created
 	return nil
+}
+
+// dial connects to NATS at url and opens JetStream on the connection. The
+// session frame stream and the room event stream share it.
+func dial(url string) (*nats.Conn, jetstream.JetStream, error) {
+	connection, err := nats.Connect(url, nats.Name("protocol7"), nats.MaxReconnects(-1))
+	if err != nil {
+		return nil, nil, fmt.Errorf("connect to NATS at %s: %w", url, err)
+	}
+	js, err := jetstream.New(connection)
+	if err != nil {
+		connection.Close()
+		return nil, nil, fmt.Errorf("open JetStream: %w", err)
+	}
+	return connection, js, nil
 }
 
 // Close ends the connection. Closing a stream that never connected does
