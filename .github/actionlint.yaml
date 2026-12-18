@@ -1,0 +1,4 @@
+self-hosted-runner:
+  labels:
+    - talos-metal-gfx-public
+    - talos-metal-gfx-public-small

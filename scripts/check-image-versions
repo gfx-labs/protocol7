@@ -1,0 +1,58 @@
+#!/bin/sh
+# Check that the versions pinned in the image Dockerfiles match the go.mod
+# files that own them: each golang build tag equals the go directive of the
+# module it builds, and the temporalio/server base equals go.temporal.io/server
+# in temporal/go.mod. Every base is also pinned by digest
+# (docs/image-pins.md), and both Dockerfiles name the same golang reference.
+# CI runs it, so a bump that misses a Dockerfile fails.
+set -eu
+
+cd "$(dirname "$0")/.."
+
+status=0
+
+# mod_field <go.mod> <first word>: the second word of the line that starts
+# with the first word, with a leading v dropped.
+mod_field() {
+  awk -v key="$2" '$1 == key { sub(/^v/, "", $2); print $2; exit }' "$1"
+}
+
+# from_ref <Dockerfile> <image>: the full reference of the first FROM of that
+# image, as image:tag@sha256:digest.
+from_ref() {
+  awk -v image="$2" '$1 == "FROM" && index($2, image ":") == 1 { print $2; exit }' "$1"
+}
+
+# from_tag <Dockerfile> <image>: the tag of that reference, with the digest and
+# any -variant suffix dropped.
+from_tag() {
+  from_ref "$1" "$2" | awk -v image="$2" '{
+    tag = substr($0, length(image) + 2); sub(/@.*/, "", tag); sub(/-.*/, "", tag); print tag
+  }'
+}
+
+# expect <what> <owner value> <pinned value>
+expect() {
+  if [ "$2" != "$3" ]; then
+    echo "check-image-versions: $1 is ${3:-missing}, want $2" >&2
+    status=1
+  fi
+}
+
+expect "golang in containers/p7/Dockerfile" \
+  "$(mod_field go.mod go)" "$(from_tag containers/p7/Dockerfile golang)"
+expect "golang in containers/temporal/Dockerfile" \
+  "$(mod_field temporal/go.mod go)" "$(from_tag containers/temporal/Dockerfile golang)"
+expect "temporalio/server in containers/temporal/Dockerfile" \
+  "$(mod_field temporal/go.mod go.temporal.io/server)" "$(from_tag containers/temporal/Dockerfile temporalio/server)"
+expect "golang reference in containers/temporal/Dockerfile" \
+  "$(from_ref containers/p7/Dockerfile golang)" "$(from_ref containers/temporal/Dockerfile golang)"
+
+unpinned=$(awk '$1 == "FROM" && $2 !~ /@sha256:[0-9a-f]+$/ { print FILENAME ": " $2 }' containers/*/Dockerfile)
+if [ -n "$unpinned" ]; then
+  echo "check-image-versions: base images without a digest:" >&2
+  echo "$unpinned" >&2
+  status=1
+fi
+
+exit "$status"

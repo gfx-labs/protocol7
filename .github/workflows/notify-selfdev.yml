@@ -24,7 +24,7 @@ jobs:
     steps:
       # A token for the one repository that is told, and for nothing else.
       # repository_dispatch needs write access to its contents.
-      - uses: actions/create-github-app-token@v2
+      - uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         id: app
         with:
           app-id: 5248568
