@@ -193,10 +193,20 @@ A turn that fails (the session cannot open, the harness refuses every model) con
 
 An app configures rooms the way it configures chats, with options it passes to the worker: the `SessionSpec` template, the prompt text the agent reads, the tools, and the permission handler. The SDK holds no prompt text.
 
+## In navi
+
+Rooms are how people use p7 in navi. A person starts work by posting in a room, and the agent answers in the thread. What follows is the shape of navi's page, which the app (protocol7-selfdev) builds. The SDK holds none of it, except that a thread can say which record in the app it was made for (`ThreadRef.external`).
+
+- **Rooms first.** The home page of a project is its room, and Rooms is the first item of the navigation. A project has one room that its workflows write to (named in navi's settings); the others are for people.
+- **Work chats are in the trace.** A chat that a workflow started (issue work, a feature request, a review, a project request, the learning curator, a sub-chat of any of them) is not in a list of chats. It is shown from the work trace: the Workflows view of the issue, pull request or request that started it, with the chat's transcript, status, stop and guidance as before, and links to its parent and its children. `ChatService` is unchanged, because workflows start chats through it.
+- **Escalations go to the room.** An escalation that needs a person (the handler forwarded or declined it) appears as a thread in the project's room: a quiet message, so no turn runs, whose `external` is `{platform: "navi", channel: "escalation", message: <escalation id>}`. The thread's index entry carries it, so navi finds the thread of an escalation, and the escalation of a thread, without reading the log. A reply in that thread is the answer: navi resolves the escalation the way the escalation page does, with the replier's identity and the same checks, and then records the reply in the thread, quiet. A reply that the escalation refuses (it ended, or someone answered first) is not posted and the person is told why. A thread of an escalation cannot be forked. The escalation page stays as the detail view and links to the thread.
+- **Legacy chats.** The chats that people started by hand before rooms stay readable in a "legacy chats" list, next to the trace and the archive. They are not migrated.
+- **No new chat.** The "New chat" page and button are removed once posting in a room works end to end on the deployed navi.
+
 ## Phases
 
 1. SDK (built): `room.proto` and generated code, `pkg/orchestration/room` (Room and Thread workflows, the log, the idle and reopen logic, a Temporal client), the room stream in `pkg/transport/stream`, `p7.TextPrompt.Models`, and a test with the real shim and a scripted agent on the Temporal dev server and an embedded NATS that runs a room message, a thread reply, a quiet message, a stop, two queued messages, a fork, an idle close and a resumed feed. Phase 2 added the progress events, edit, delete and ListMessages to it. An app registers the rooms with `room.Register(worker, room.Options{...})`: the prompt, the session template, the tools and the permission handler are its own.
-2. navi: the RoomService handler in protocol7-selfdev, the rooms UI (room list, room view with threads, thread view with fork from a message, live replies from the feed), room settings with members and identities.
+2. navi: the RoomService handler in protocol7-selfdev, the rooms UI (room list, room view with threads, thread view with fork from a message, live replies from the feed), room settings with members and identities, and the navi page described in "In navi": rooms as the home page, work chats in the trace, escalations as threads.
 3. Discord gateway, with one room bound to a test channel on our server.
 
 ## Decisions to confirm

@@ -399,6 +399,30 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 		t.Error("a viewer posted")
 	}
 
+	// A thread whose root names an external record has it in the room's index,
+	// and a fork of it does not: a reader finds the thread of a record without
+	// reading the log.
+	record, err := client.Post(t.Context(), &room.PostMessageRequest{
+		Room: roomID, ClientId: "ext1", Author: &room.Author{Login: "alice"}, Parts: room.Text("a record"), Quiet: true,
+		External: &room.ExternalRef{Platform: "navi", Channel: "escalation", Message: "esc-1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	indexed, err := client.Room(t.Context(), roomID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range indexed.Threads {
+		if ref.Id == record.Thread {
+			if len(ref.External) != 1 || ref.External[0].Platform != "navi" || ref.External[0].Message != "esc-1" {
+				t.Errorf("the thread of the record has external %v, want navi esc-1", ref.External)
+			}
+		} else if len(ref.External) != 0 {
+			t.Errorf("thread %s has external %v, want none", ref.Id, ref.External)
+		}
+	}
+
 	// A message in the thread gets a reply in it, in the same conversation. A
 	// quiet message wakes no turn and is shown to the next one as context.
 	post(t, client, roomID, thread, "c2", "alice", "a note", true)
@@ -592,7 +616,7 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 	if state.ForkedFrom.GetThread() != thread || state.ForkedFrom.GetMessage() != second.Message || state.Session.GetId() == sessionID || len(state.Transcript) != 0 {
 		t.Errorf("the fork's state is %v", state)
 	}
-	if got, err := client.Room(t.Context(), roomID); err != nil || len(got.Threads) != 2 || got.Threads[1].ForkedFrom.GetThread() != thread {
+	if got, err := client.Room(t.Context(), roomID); err != nil || len(got.Threads) != 3 || got.Threads[2].ForkedFrom.GetThread() != thread {
 		t.Errorf("the room's thread index is %v, %v", got.GetThreads(), err)
 	}
 
