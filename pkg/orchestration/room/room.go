@@ -73,6 +73,9 @@ func Room(ctx workflow.Context, state *RoomState) error {
 	if state == nil || state.Id == "" {
 		return errors.New("a room needs an ID")
 	}
+	if !slices.ContainsFunc(state.Members, func(member *Member) bool { return member.Role == RoleOwner }) {
+		return temporal.NewNonRetryableApplicationError("a room needs an owner", "NoOwner", nil)
+	}
 	run := &roomRun{state: state, mutex: workflow.NewMutex(ctx)}
 	if err := workflow.SetQueryHandler(ctx, QueryRoom, func() (*RoomState, error) { return run.state, nil }); err != nil {
 		return err
@@ -106,7 +109,9 @@ func Room(ctx workflow.Context, state *RoomState) error {
 		}
 	}
 	for {
-		if err := workflow.Sleep(ctx, upgradeWake); err != nil {
+		// Due is read after each workflow task, so a busy room continues as
+		// new when the server suggests it, and a quiet one looks every hour.
+		if _, err := workflow.AwaitWithTimeout(ctx, upgradeWake, func() bool { return upgrade.Due(ctx) }); err != nil {
 			return err
 		}
 		if !upgrade.Due(ctx) {

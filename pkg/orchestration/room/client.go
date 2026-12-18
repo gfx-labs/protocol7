@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"go.temporal.io/sdk/client"
 
@@ -22,7 +23,7 @@ type Client struct {
 
 // Create starts a room and returns it. The room's ID is made here.
 func (c *Client) Create(ctx context.Context, state *RoomState) (*RoomState, error) {
-	if len(state.Members) == 0 {
+	if !slices.ContainsFunc(state.Members, func(member *Member) bool { return member.Role == RoleOwner }) {
 		return nil, errors.New("create room: a room needs a member who owns it")
 	}
 	state.Id = ids.New()
