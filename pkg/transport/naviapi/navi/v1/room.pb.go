@@ -978,7 +978,12 @@ type ThreadRef struct {
 	// title is the start of the root message's text, for a list of threads.
 	Title string `protobuf:"bytes,5,opt,name=title,proto3" json:"title,omitempty"`
 	// author is the login or name of the root message's author.
-	Author        string `protobuf:"bytes,6,opt,name=author,proto3" json:"author,omitempty"`
+	Author string `protobuf:"bytes,6,opt,name=author,proto3" json:"author,omitempty"`
+	// external is where the root message came from, as the post named it: the
+	// platform thread a gateway mirrors, or the record in navi that a thread was
+	// made for. A fork's root has none. A reader finds the thread of an
+	// external record here, without reading the log.
+	External      []*ExternalRef `protobuf:"bytes,7,rep,name=external,proto3" json:"external,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1053,6 +1058,13 @@ func (x *ThreadRef) GetAuthor() string {
 		return x.Author
 	}
 	return ""
+}
+
+func (x *ThreadRef) GetExternal() []*ExternalRef {
+	if x != nil {
+		return x.External
+	}
+	return nil
 }
 
 // Receipt is the first result of a post or a fork, which a retry with the
@@ -3822,7 +3834,7 @@ const file_navi_v1_room_proto_rawDesc = "" +
 	"\x06edited\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\x06edited\"@\n" +
 	"\fThreadOrigin\x12\x16\n" +
 	"\x06thread\x18\x01 \x01(\tR\x06thread\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xcb\x01\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xfd\x01\n" +
 	"\tThreadRef\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04root\x18\x02 \x01(\tR\x04root\x126\n" +
@@ -3830,7 +3842,8 @@ const file_navi_v1_room_proto_rawDesc = "" +
 	"forkedFrom\x124\n" +
 	"\acreated\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\acreated\x12\x14\n" +
 	"\x05title\x18\x05 \x01(\tR\x05title\x12\x16\n" +
-	"\x06author\x18\x06 \x01(\tR\x06author\"X\n" +
+	"\x06author\x18\x06 \x01(\tR\x06author\x120\n" +
+	"\bexternal\x18\a \x03(\v2\x14.navi.v1.ExternalRefR\bexternal\"X\n" +
 	"\aReceipt\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12\x16\n" +
 	"\x06thread\x18\x02 \x01(\tR\x06thread\x12\x18\n" +
@@ -4149,92 +4162,93 @@ var file_navi_v1_room_proto_depIdxs = []int32{
 	53, // 11: navi.v1.RoomMessage.edited:type_name -> google.protobuf.Timestamp
 	12, // 12: navi.v1.ThreadRef.forked_from:type_name -> navi.v1.ThreadOrigin
 	53, // 13: navi.v1.ThreadRef.created:type_name -> google.protobuf.Timestamp
-	4,  // 14: navi.v1.RoomState.settings:type_name -> navi.v1.RoomSettings
-	2,  // 15: navi.v1.RoomState.members:type_name -> navi.v1.Member
-	3,  // 16: navi.v1.RoomState.bindings:type_name -> navi.v1.Binding
-	13, // 17: navi.v1.RoomState.threads:type_name -> navi.v1.ThreadRef
-	14, // 18: navi.v1.RoomState.recent:type_name -> navi.v1.Receipt
-	53, // 19: navi.v1.RoomState.created:type_name -> google.protobuf.Timestamp
-	11, // 20: navi.v1.Inbound.message:type_name -> navi.v1.RoomMessage
-	52, // 21: navi.v1.Inbound.idle_limit:type_name -> google.protobuf.Duration
-	12, // 22: navi.v1.ThreadState.forked_from:type_name -> navi.v1.ThreadOrigin
-	16, // 23: navi.v1.ThreadState.queue:type_name -> navi.v1.Inbound
-	54, // 24: navi.v1.ThreadState.session:type_name -> navi.v1.Session
-	55, // 25: navi.v1.ThreadState.history:type_name -> navi.v1.Exchange
-	11, // 26: navi.v1.ThreadState.transcript:type_name -> navi.v1.RoomMessage
-	53, // 27: navi.v1.ThreadState.last_active:type_name -> google.protobuf.Timestamp
-	52, // 28: navi.v1.ThreadState.idle_limit:type_name -> google.protobuf.Duration
-	11, // 29: navi.v1.Transcript.before:type_name -> navi.v1.RoomMessage
-	11, // 30: navi.v1.Transcript.message:type_name -> navi.v1.RoomMessage
-	53, // 31: navi.v1.RoomEvent.time:type_name -> google.protobuf.Timestamp
-	11, // 32: navi.v1.RoomEvent.message_posted:type_name -> navi.v1.RoomMessage
-	20, // 33: navi.v1.RoomEvent.thread_opened:type_name -> navi.v1.ThreadOpened
-	21, // 34: navi.v1.RoomEvent.turn_started:type_name -> navi.v1.TurnStarted
-	22, // 35: navi.v1.RoomEvent.turn_ended:type_name -> navi.v1.TurnEnded
-	27, // 36: navi.v1.RoomEvent.room_changed:type_name -> navi.v1.RoomChanged
-	23, // 37: navi.v1.RoomEvent.turn_progress:type_name -> navi.v1.TurnProgress
-	25, // 38: navi.v1.RoomEvent.message_edited:type_name -> navi.v1.MessageEdited
-	26, // 39: navi.v1.RoomEvent.message_deleted:type_name -> navi.v1.MessageDeleted
-	12, // 40: navi.v1.ThreadOpened.forked_from:type_name -> navi.v1.ThreadOrigin
-	24, // 41: navi.v1.TurnProgress.tools:type_name -> navi.v1.ToolProgress
-	6,  // 42: navi.v1.MessageEdited.parts:type_name -> navi.v1.Part
-	53, // 43: navi.v1.MessageEdited.edited:type_name -> google.protobuf.Timestamp
-	4,  // 44: navi.v1.RoomChanged.settings:type_name -> navi.v1.RoomSettings
-	2,  // 45: navi.v1.RoomChanged.members:type_name -> navi.v1.Member
-	3,  // 46: navi.v1.RoomChanged.bindings:type_name -> navi.v1.Binding
-	4,  // 47: navi.v1.CreateRoomRequest.settings:type_name -> navi.v1.RoomSettings
-	2,  // 48: navi.v1.CreateRoomRequest.members:type_name -> navi.v1.Member
-	3,  // 49: navi.v1.CreateRoomRequest.bindings:type_name -> navi.v1.Binding
-	15, // 50: navi.v1.CreateRoomResponse.room:type_name -> navi.v1.RoomState
-	15, // 51: navi.v1.GetRoomResponse.room:type_name -> navi.v1.RoomState
-	15, // 52: navi.v1.ListRoomsResponse.rooms:type_name -> navi.v1.RoomState
-	5,  // 53: navi.v1.UpdateRoomRequest.by:type_name -> navi.v1.Author
-	4,  // 54: navi.v1.UpdateRoomRequest.settings:type_name -> navi.v1.RoomSettings
-	2,  // 55: navi.v1.UpdateRoomRequest.upsert_members:type_name -> navi.v1.Member
-	3,  // 56: navi.v1.UpdateRoomRequest.add_bindings:type_name -> navi.v1.Binding
-	3,  // 57: navi.v1.UpdateRoomRequest.remove_bindings:type_name -> navi.v1.Binding
-	15, // 58: navi.v1.UpdateRoomResponse.room:type_name -> navi.v1.RoomState
-	5,  // 59: navi.v1.PostMessageRequest.author:type_name -> navi.v1.Author
-	6,  // 60: navi.v1.PostMessageRequest.parts:type_name -> navi.v1.Part
-	10, // 61: navi.v1.PostMessageRequest.external:type_name -> navi.v1.ExternalRef
-	5,  // 62: navi.v1.EditMessageRequest.author:type_name -> navi.v1.Author
-	6,  // 63: navi.v1.EditMessageRequest.parts:type_name -> navi.v1.Part
-	5,  // 64: navi.v1.DeleteMessageRequest.author:type_name -> navi.v1.Author
-	5,  // 65: navi.v1.ForkThreadRequest.author:type_name -> navi.v1.Author
-	6,  // 66: navi.v1.ForkThreadRequest.parts:type_name -> navi.v1.Part
-	5,  // 67: navi.v1.StopTurnRequest.by:type_name -> navi.v1.Author
-	11, // 68: navi.v1.ListMessagesResponse.messages:type_name -> navi.v1.RoomMessage
-	19, // 69: navi.v1.ListMessagesResponse.running:type_name -> navi.v1.RoomEvent
-	50, // 70: navi.v1.FeedResponse.entry:type_name -> navi.v1.FeedEntry
-	56, // 71: navi.v1.FeedResponse.ping:type_name -> navi.v1.Ping
-	19, // 72: navi.v1.FeedEntry.event:type_name -> navi.v1.RoomEvent
-	28, // 73: navi.v1.RoomService.CreateRoom:input_type -> navi.v1.CreateRoomRequest
-	30, // 74: navi.v1.RoomService.GetRoom:input_type -> navi.v1.GetRoomRequest
-	32, // 75: navi.v1.RoomService.ListRooms:input_type -> navi.v1.ListRoomsRequest
-	34, // 76: navi.v1.RoomService.UpdateRoom:input_type -> navi.v1.UpdateRoomRequest
-	36, // 77: navi.v1.RoomService.PostMessage:input_type -> navi.v1.PostMessageRequest
-	38, // 78: navi.v1.RoomService.EditMessage:input_type -> navi.v1.EditMessageRequest
-	40, // 79: navi.v1.RoomService.DeleteMessage:input_type -> navi.v1.DeleteMessageRequest
-	42, // 80: navi.v1.RoomService.ForkThread:input_type -> navi.v1.ForkThreadRequest
-	44, // 81: navi.v1.RoomService.StopTurn:input_type -> navi.v1.StopTurnRequest
-	46, // 82: navi.v1.RoomService.ListMessages:input_type -> navi.v1.ListMessagesRequest
-	48, // 83: navi.v1.RoomService.Feed:input_type -> navi.v1.FeedRequest
-	29, // 84: navi.v1.RoomService.CreateRoom:output_type -> navi.v1.CreateRoomResponse
-	31, // 85: navi.v1.RoomService.GetRoom:output_type -> navi.v1.GetRoomResponse
-	33, // 86: navi.v1.RoomService.ListRooms:output_type -> navi.v1.ListRoomsResponse
-	35, // 87: navi.v1.RoomService.UpdateRoom:output_type -> navi.v1.UpdateRoomResponse
-	37, // 88: navi.v1.RoomService.PostMessage:output_type -> navi.v1.PostMessageResponse
-	39, // 89: navi.v1.RoomService.EditMessage:output_type -> navi.v1.EditMessageResponse
-	41, // 90: navi.v1.RoomService.DeleteMessage:output_type -> navi.v1.DeleteMessageResponse
-	43, // 91: navi.v1.RoomService.ForkThread:output_type -> navi.v1.ForkThreadResponse
-	45, // 92: navi.v1.RoomService.StopTurn:output_type -> navi.v1.StopTurnResponse
-	47, // 93: navi.v1.RoomService.ListMessages:output_type -> navi.v1.ListMessagesResponse
-	49, // 94: navi.v1.RoomService.Feed:output_type -> navi.v1.FeedResponse
-	84, // [84:95] is the sub-list for method output_type
-	73, // [73:84] is the sub-list for method input_type
-	73, // [73:73] is the sub-list for extension type_name
-	73, // [73:73] is the sub-list for extension extendee
-	0,  // [0:73] is the sub-list for field type_name
+	10, // 14: navi.v1.ThreadRef.external:type_name -> navi.v1.ExternalRef
+	4,  // 15: navi.v1.RoomState.settings:type_name -> navi.v1.RoomSettings
+	2,  // 16: navi.v1.RoomState.members:type_name -> navi.v1.Member
+	3,  // 17: navi.v1.RoomState.bindings:type_name -> navi.v1.Binding
+	13, // 18: navi.v1.RoomState.threads:type_name -> navi.v1.ThreadRef
+	14, // 19: navi.v1.RoomState.recent:type_name -> navi.v1.Receipt
+	53, // 20: navi.v1.RoomState.created:type_name -> google.protobuf.Timestamp
+	11, // 21: navi.v1.Inbound.message:type_name -> navi.v1.RoomMessage
+	52, // 22: navi.v1.Inbound.idle_limit:type_name -> google.protobuf.Duration
+	12, // 23: navi.v1.ThreadState.forked_from:type_name -> navi.v1.ThreadOrigin
+	16, // 24: navi.v1.ThreadState.queue:type_name -> navi.v1.Inbound
+	54, // 25: navi.v1.ThreadState.session:type_name -> navi.v1.Session
+	55, // 26: navi.v1.ThreadState.history:type_name -> navi.v1.Exchange
+	11, // 27: navi.v1.ThreadState.transcript:type_name -> navi.v1.RoomMessage
+	53, // 28: navi.v1.ThreadState.last_active:type_name -> google.protobuf.Timestamp
+	52, // 29: navi.v1.ThreadState.idle_limit:type_name -> google.protobuf.Duration
+	11, // 30: navi.v1.Transcript.before:type_name -> navi.v1.RoomMessage
+	11, // 31: navi.v1.Transcript.message:type_name -> navi.v1.RoomMessage
+	53, // 32: navi.v1.RoomEvent.time:type_name -> google.protobuf.Timestamp
+	11, // 33: navi.v1.RoomEvent.message_posted:type_name -> navi.v1.RoomMessage
+	20, // 34: navi.v1.RoomEvent.thread_opened:type_name -> navi.v1.ThreadOpened
+	21, // 35: navi.v1.RoomEvent.turn_started:type_name -> navi.v1.TurnStarted
+	22, // 36: navi.v1.RoomEvent.turn_ended:type_name -> navi.v1.TurnEnded
+	27, // 37: navi.v1.RoomEvent.room_changed:type_name -> navi.v1.RoomChanged
+	23, // 38: navi.v1.RoomEvent.turn_progress:type_name -> navi.v1.TurnProgress
+	25, // 39: navi.v1.RoomEvent.message_edited:type_name -> navi.v1.MessageEdited
+	26, // 40: navi.v1.RoomEvent.message_deleted:type_name -> navi.v1.MessageDeleted
+	12, // 41: navi.v1.ThreadOpened.forked_from:type_name -> navi.v1.ThreadOrigin
+	24, // 42: navi.v1.TurnProgress.tools:type_name -> navi.v1.ToolProgress
+	6,  // 43: navi.v1.MessageEdited.parts:type_name -> navi.v1.Part
+	53, // 44: navi.v1.MessageEdited.edited:type_name -> google.protobuf.Timestamp
+	4,  // 45: navi.v1.RoomChanged.settings:type_name -> navi.v1.RoomSettings
+	2,  // 46: navi.v1.RoomChanged.members:type_name -> navi.v1.Member
+	3,  // 47: navi.v1.RoomChanged.bindings:type_name -> navi.v1.Binding
+	4,  // 48: navi.v1.CreateRoomRequest.settings:type_name -> navi.v1.RoomSettings
+	2,  // 49: navi.v1.CreateRoomRequest.members:type_name -> navi.v1.Member
+	3,  // 50: navi.v1.CreateRoomRequest.bindings:type_name -> navi.v1.Binding
+	15, // 51: navi.v1.CreateRoomResponse.room:type_name -> navi.v1.RoomState
+	15, // 52: navi.v1.GetRoomResponse.room:type_name -> navi.v1.RoomState
+	15, // 53: navi.v1.ListRoomsResponse.rooms:type_name -> navi.v1.RoomState
+	5,  // 54: navi.v1.UpdateRoomRequest.by:type_name -> navi.v1.Author
+	4,  // 55: navi.v1.UpdateRoomRequest.settings:type_name -> navi.v1.RoomSettings
+	2,  // 56: navi.v1.UpdateRoomRequest.upsert_members:type_name -> navi.v1.Member
+	3,  // 57: navi.v1.UpdateRoomRequest.add_bindings:type_name -> navi.v1.Binding
+	3,  // 58: navi.v1.UpdateRoomRequest.remove_bindings:type_name -> navi.v1.Binding
+	15, // 59: navi.v1.UpdateRoomResponse.room:type_name -> navi.v1.RoomState
+	5,  // 60: navi.v1.PostMessageRequest.author:type_name -> navi.v1.Author
+	6,  // 61: navi.v1.PostMessageRequest.parts:type_name -> navi.v1.Part
+	10, // 62: navi.v1.PostMessageRequest.external:type_name -> navi.v1.ExternalRef
+	5,  // 63: navi.v1.EditMessageRequest.author:type_name -> navi.v1.Author
+	6,  // 64: navi.v1.EditMessageRequest.parts:type_name -> navi.v1.Part
+	5,  // 65: navi.v1.DeleteMessageRequest.author:type_name -> navi.v1.Author
+	5,  // 66: navi.v1.ForkThreadRequest.author:type_name -> navi.v1.Author
+	6,  // 67: navi.v1.ForkThreadRequest.parts:type_name -> navi.v1.Part
+	5,  // 68: navi.v1.StopTurnRequest.by:type_name -> navi.v1.Author
+	11, // 69: navi.v1.ListMessagesResponse.messages:type_name -> navi.v1.RoomMessage
+	19, // 70: navi.v1.ListMessagesResponse.running:type_name -> navi.v1.RoomEvent
+	50, // 71: navi.v1.FeedResponse.entry:type_name -> navi.v1.FeedEntry
+	56, // 72: navi.v1.FeedResponse.ping:type_name -> navi.v1.Ping
+	19, // 73: navi.v1.FeedEntry.event:type_name -> navi.v1.RoomEvent
+	28, // 74: navi.v1.RoomService.CreateRoom:input_type -> navi.v1.CreateRoomRequest
+	30, // 75: navi.v1.RoomService.GetRoom:input_type -> navi.v1.GetRoomRequest
+	32, // 76: navi.v1.RoomService.ListRooms:input_type -> navi.v1.ListRoomsRequest
+	34, // 77: navi.v1.RoomService.UpdateRoom:input_type -> navi.v1.UpdateRoomRequest
+	36, // 78: navi.v1.RoomService.PostMessage:input_type -> navi.v1.PostMessageRequest
+	38, // 79: navi.v1.RoomService.EditMessage:input_type -> navi.v1.EditMessageRequest
+	40, // 80: navi.v1.RoomService.DeleteMessage:input_type -> navi.v1.DeleteMessageRequest
+	42, // 81: navi.v1.RoomService.ForkThread:input_type -> navi.v1.ForkThreadRequest
+	44, // 82: navi.v1.RoomService.StopTurn:input_type -> navi.v1.StopTurnRequest
+	46, // 83: navi.v1.RoomService.ListMessages:input_type -> navi.v1.ListMessagesRequest
+	48, // 84: navi.v1.RoomService.Feed:input_type -> navi.v1.FeedRequest
+	29, // 85: navi.v1.RoomService.CreateRoom:output_type -> navi.v1.CreateRoomResponse
+	31, // 86: navi.v1.RoomService.GetRoom:output_type -> navi.v1.GetRoomResponse
+	33, // 87: navi.v1.RoomService.ListRooms:output_type -> navi.v1.ListRoomsResponse
+	35, // 88: navi.v1.RoomService.UpdateRoom:output_type -> navi.v1.UpdateRoomResponse
+	37, // 89: navi.v1.RoomService.PostMessage:output_type -> navi.v1.PostMessageResponse
+	39, // 90: navi.v1.RoomService.EditMessage:output_type -> navi.v1.EditMessageResponse
+	41, // 91: navi.v1.RoomService.DeleteMessage:output_type -> navi.v1.DeleteMessageResponse
+	43, // 92: navi.v1.RoomService.ForkThread:output_type -> navi.v1.ForkThreadResponse
+	45, // 93: navi.v1.RoomService.StopTurn:output_type -> navi.v1.StopTurnResponse
+	47, // 94: navi.v1.RoomService.ListMessages:output_type -> navi.v1.ListMessagesResponse
+	49, // 95: navi.v1.RoomService.Feed:output_type -> navi.v1.FeedResponse
+	85, // [85:96] is the sub-list for method output_type
+	74, // [74:85] is the sub-list for method input_type
+	74, // [74:74] is the sub-list for extension type_name
+	74, // [74:74] is the sub-list for extension extendee
+	0,  // [0:74] is the sub-list for field type_name
 }
 
 func init() { file_navi_v1_room_proto_init() }

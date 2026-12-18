@@ -328,6 +328,9 @@ func (r *roomRun) openThread(ctx workflow.Context, ref *ThreadRef, messages []*R
 	if len(messages) > 0 {
 		ref.Title = prompt.Truncate(strings.Join(strings.Fields(Plain(messages[0])), " "), titleLength)
 		ref.Author = first(messages[0].GetAuthor().GetLogin(), messages[0].GetAuthor().GetName())
+		for _, external := range messages[0].GetExternal() {
+			ref.External = append(ref.External, proto.Clone(external).(*naviv1.ExternalRef))
+		}
 	}
 	if err := publish(ctx, &RoomEvent{Room: r.state.Id, Thread: ref.Id, Event: &naviv1.RoomEvent_ThreadOpened{ThreadOpened: &naviv1.ThreadOpened{Root: ref.Root, ForkedFrom: ref.ForkedFrom}}}); err != nil {
 		return err

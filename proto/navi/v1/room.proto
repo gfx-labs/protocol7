@@ -216,6 +216,11 @@ message ThreadRef {
   string title = 5;
   // author is the login or name of the root message's author.
   string author = 6;
+  // external is where the root message came from, as the post named it: the
+  // platform thread a gateway mirrors, or the record in navi that a thread was
+  // made for. A fork's root has none. A reader finds the thread of an
+  // external record here, without reading the log.
+  repeated ExternalRef external = 7;
 }
 
 // Receipt is the first result of a post or a fork, which a retry with the

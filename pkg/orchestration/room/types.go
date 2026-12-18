@@ -36,6 +36,7 @@ type (
 	Receipt      = naviv1.Receipt
 	ThreadRef    = naviv1.ThreadRef
 	ThreadOrigin = naviv1.ThreadOrigin
+	ExternalRef  = naviv1.ExternalRef
 
 	PostMessageRequest   = naviv1.PostMessageRequest
 	PostMessageResponse  = naviv1.PostMessageResponse
