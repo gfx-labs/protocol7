@@ -9,8 +9,11 @@
 # commit, so it does not wait for this image.
 #
 #   scripts/build-image
+#
+# The golang tag matches the go directive in go.mod, which
+# scripts/check-image-versions enforces. Bump go.mod and then the tag here.
 
-FROM golang:1.27.3-trixie AS build
+FROM golang:1.27.5-trixie AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY cmd cmd
