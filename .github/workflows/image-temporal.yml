@@ -1,0 +1,44 @@
+name: image-temporal
+
+# Builds ghcr.io/gfx-labs/protocol7/p7-temporal:<commit> independently of the
+# worker image and pushes it with this workflow's own token.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - temporal/**
+      - containers/temporal/**
+      - .dockerignore
+      - .github/workflows/image-temporal.yml
+  workflow_dispatch:
+
+jobs:
+  temporal:
+    if: github.ref == 'refs/heads/master'
+    runs-on: talos-metal-gfx-public
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/gfx-labs/protocol7/p7-temporal
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build SPIFFE Temporal server
+        run: |
+          image="$IMAGE:$(git rev-parse --short=12 HEAD)"
+          docker buildx build --platform linux/amd64 \
+            -f containers/temporal/Dockerfile -t "$image" \
+            --cache-from "type=registry,ref=$IMAGE:buildcache" \
+            --cache-to "type=registry,ref=$IMAGE:buildcache,mode=max" \
+            --metadata-file temporal-image.json --push .
+          digest=$(jq -r '.["containerimage.digest"]' temporal-image.json)
+          echo "$image@$digest" >> "$GITHUB_STEP_SUMMARY"
