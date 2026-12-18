@@ -4,7 +4,7 @@ Status: proposed 2026-12-18. The ACP chat (`pkg/orchestration/chat`, `ChatServic
 
 ## Goal
 
-A room is a long-lived conversation that several people share with one agent. A message posted in the room starts a thread, and the agent replies in that thread. A message posted in a thread gets a reply in the same thread. A thread can be forked from any of its messages. The same room is reachable from our own UI and, through gateways, from Slack, Discord and Teams.
+A room is a long-lived conversation that several people share with one agent. A message posted in the room starts a thread, and the agent replies in that thread. A message posted in a thread gets a reply in the same thread. A thread can be forked from any of its messages. The same room is reachable from our own UI and, through a gateway, from Discord. Discord is the only gateway planned. The gateway interface does not assume Discord, so another platform can be added later without changing rooms.
 
 Each person in a room has a configured identity. It says who they are on each platform, and which models and credentials the agent uses when it answers them.
 
@@ -18,13 +18,12 @@ This replaces the pattern of opening a new chat for every question and naming it
 | Thread | An ordered list of messages and one ACP session that answers them | `room.Thread` workflow, child of the room |
 | Message | One post by a member, the agent or a gateway user | An event on the room's JetStream subject |
 | Member | A person with an identity and a role in the room | Room workflow state |
-| Binding | A link from a room to an external channel (a Slack channel, a Discord channel, a Teams channel) | Room workflow state |
+| Binding | A link from a room to an external channel (a Discord channel) | Room workflow state |
 | External ref | The ID a message or thread has on one platform | Stored on the message event |
 
 ```mermaid
 flowchart LR
   UI[navi UI] -->|RoomService| API
-  Slack[Slack gateway] -->|RoomService| API
   Discord[Discord gateway] -->|RoomService| API
   API[room API] -->|update| R[room.Room workflow]
   R -->|child| T1[room.Thread]
@@ -34,7 +33,6 @@ flowchart LR
   R -->|publish| JS[(JetStream room.<id>)]
   T1 -->|publish| JS
   JS -->|feed with cursor| UI
-  JS -->|feed with cursor| Slack
   JS -->|feed with cursor| Discord
 ```
 
@@ -50,7 +48,7 @@ This uses the NATS JetStream deployment that already carries session frames (`pk
 
 - A message in the room opens a thread with that message as its root, and the thread's agent answers it.
 - A message in a thread is queued for the thread's agent. Messages that arrive during a turn are answered together in the next turn, each with its author, so two people typing at once get one reply.
-- A member can post without waking the agent by marking the message `quiet` (in Slack, a message that starts with a configured prefix, for example `//`). Quiet messages are still shown to the agent in the next turn as context.
+- A member can post without waking the agent by marking the message `quiet` (in Discord, a message that starts with a configured prefix, for example `//`). Quiet messages are still shown to the agent in the next turn as context.
 
 ### Sessions
 
@@ -72,7 +70,7 @@ type Member struct {
 	Name  string `json:"name"`
 	Role  Role   `json:"role"`
 	// Accounts are the member's user IDs on each platform a gateway serves,
-	// keyed by platform: "slack": "U04ABCD", "discord": "8123...".
+	// keyed by platform: "discord": "8123...".
 	Accounts map[string]string `json:"accounts,omitempty"`
 	// Models are the models a turn this member started may use, in the
 	// provider:account/model form of SessionSpec.Models. Empty uses the room's.
@@ -142,9 +140,9 @@ message Part {
 }
 
 message ExternalRef {
-  string platform = 1;          // slack, discord, teams
+  string platform = 1;          // discord
   string channel = 2;
-  string thread = 3;            // Slack thread_ts, Discord thread ID, Teams reply chain
+  string thread = 3;            // Discord thread channel ID
   string message = 4;
 }
 
@@ -158,13 +156,13 @@ The agent's reply is a message with `author.kind = AGENT`, written by the thread
 
 ## Gateways
 
-A gateway is a process per platform, in `pkg/transport/gateway/<platform>`, that the app deploys. It holds the platform's bot token (through PDP) and a navi credential with the gateway role, which may set `author` on a post.
+A gateway is a process per platform, in `pkg/transport/gateway/<platform>`, that the app deploys. The first and only one planned is `discord`. It holds the bot token (through PDP) and a navi credential with the gateway role, which may set `author` on a post.
 
-Inbound, it receives platform events (Slack Events API, Discord Gateway, Bot Framework for Teams), maps the channel to a room through the room's bindings and the user to a member through `Accounts`, and calls `PostMessage` with the platform message as `external` and `client_id` set to the platform's message ID. A platform that redelivers an event posts it once.
+Inbound, it receives Discord Gateway events (MESSAGE_CREATE, MESSAGE_UPDATE, MESSAGE_DELETE, THREAD_CREATE), maps the channel to a room through the room's bindings and the user to a member through `Accounts`, and calls `PostMessage` with the platform message as `external` and `client_id` set to the platform's message ID. A platform that redelivers an event posts it once.
 
-Outbound, it follows `Feed` for its rooms from its last cursor, which it stores in a JetStream key-value bucket. For each event that did not come from its own platform, it posts, edits or deletes the platform message and records the platform IDs on the message with `ExternalRef`, so the next edit finds it. A room message maps to a top-level platform message and a thread to the platform's thread. A fork is a new top-level message that links to the source thread.
+Outbound, it follows `Feed` for its rooms from its last cursor, which it stores in a JetStream key-value bucket. For each event that did not come from its own platform, it posts, edits or deletes the platform message and records the platform IDs on the message with `ExternalRef`, so the next edit finds it. A room message maps to a message in the bound Discord channel and its thread to a Discord thread started from that message. A fork is a new channel message, with its own thread, that links to the source thread. A message posted in a Discord thread the room does not know (one a person started by hand) opens a room thread bound to it.
 
-Rendering is per platform: markdown to Slack mrkdwn or Discord markdown or Teams text, choices to Slack buttons, Discord components or Adaptive Card actions.
+Discord rendering: markdown passes through (Discord supports the subset the parts use), mentions become `<@id>` for members with a Discord account, choices become message components (buttons), and a reply longer than 2000 characters is split across messages, each recorded in the message's external refs. A turn in progress is shown as a placeholder message that the gateway edits, at most once every few seconds to stay under Discord's rate limits.
 
 ## Workflows
 
@@ -187,7 +185,7 @@ An app configures rooms the way it configures chats, with options it passes to t
 
 1. SDK: `room.proto` and generated code, `pkg/orchestration/room` (Room and Thread workflows, the event stream, the idle and reopen logic), `p7.TextPrompt.Models`, and a fake-session test that runs a room message, a thread reply, two queued messages and a fork against the Temporal dev server.
 2. navi: the RoomService handler in protocol7-selfdev, the rooms UI (room list, room view with threads, thread view with fork from a message, live replies from the feed), room settings with members and identities.
-3. Slack gateway, with one room bound to a test channel, then Discord and Teams on the same interface.
+3. Discord gateway, with one room bound to a test channel on our server.
 
 ## Decisions to confirm
 
