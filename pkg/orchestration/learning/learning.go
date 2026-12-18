@@ -4,10 +4,13 @@
 // The SDK provides the log and its storage: the Entry, Scope, Source and
 // State types and their validation (with the secret screen), the workflow
 // that holds an entry, the Store that records, lists, gets and decides, and
-// the Record and Decide activities, which only write the log. It holds no
-// curation and no prompt text. How a chat finds, ranks, briefs and words the
-// entries (search, a brief for a first prompt, duplicate holding, areas,
-// embeddings, the chat tools and their instructions) is for an app to build on
+// the Record and Decide activities, which only write the log. It also holds
+// the curator's mechanics (curate.go, curateactivities.go, schedule.go and
+// lanes.go): the schedule, the pass workflow, its reads of the log and the
+// lanes that say who merges a change. It holds no prompt text. How a chat
+// finds, ranks, briefs and words the entries (search, a brief for a first
+// prompt, duplicate holding, areas, embeddings, the chat tools and their
+// instructions) and the curator's brief and tools are for an app to build on
 // the log.
 //
 // # Where the log lives

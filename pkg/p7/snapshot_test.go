@@ -23,6 +23,7 @@ import (
 	"github.com/gfx-labs/protocol7/pkg/internal/acptest"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/coreworker"
 	"github.com/gfx-labs/protocol7/pkg/p7"
+	"github.com/gfx-labs/protocol7/pkg/support/temporaltest"
 )
 
 // memoryAgentEnv, when set, makes this test binary an ACP agent with a
@@ -153,7 +154,7 @@ type snapshotStack struct {
 
 func startSnapshotStack(t *testing.T) *snapshotStack {
 	t.Helper()
-	server := sharedTemporal(t)
+	server := temporaltest.Shared(t)
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

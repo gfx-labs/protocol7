@@ -17,6 +17,7 @@ import (
 
 	"github.com/gfx-labs/protocol7/pkg/domain"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/kubernetes"
+	"github.com/gfx-labs/protocol7/pkg/support/temporaltest"
 )
 
 const poolPodTemplate = `{"metadata":{"labels":{"app":"p7-session","p7.gfx-labs.io/session":"stale"}},"spec":{"subdomain":"p7-session","containers":[{"name":"forward"},
@@ -36,7 +37,7 @@ type poolRig struct {
 
 func startPoolRig(t *testing.T) *poolRig {
 	t.Helper()
-	temporalClient := sharedTemporalClient(t)
+	temporalClient := temporaltest.Shared(t).Client()
 	api := newFakeKubeAPI()
 	apiServer := api.start(t)
 	rig := &poolRig{

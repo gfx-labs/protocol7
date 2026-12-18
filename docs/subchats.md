@@ -26,9 +26,9 @@ Fetched the repositories and checked their open PRs before reading source on 202
 | Repository | Read revision | Relevant source |
 | --- | --- | --- |
 | `gfx-labs/protocol7`, `master` | `a503227b` | `docs/sdk-split.md`, `pkg/orchestration/chat/{chat,options,workflow,children,escalate,escalation,pool,recovery}.go`, `pkg/orchestration/upgrade/upgrade.go`, `pkg/domain/navi/{navi,chat,client,attributes}.go`, `proto/navi/v1/{chat,common,escalation}.proto`, `pkg/p7/tool.go` |
-| `gfx-labs/protocol7-selfdev`, `master` | `7647e4c` | `pkg/cli/wire.go`, `pkg/workflow/chat/{base,workflow,instructions}.go`, `pkg/web/{server,chats,chatservice,chatworker,scope,access,statejson,page,a2a}.go`, `pkg/integration/a2a/a2a.go`, `pkg/web/ui/src/pages/{ChatsPage,ChatView}.tsx`, UI API types |
-| `oku-trade/oku-review`, `main` | `2936313` | `pkg/chat/{register,workflow,instructions}.go`, `go.mod` |
-| `oku-trade/oku-development`, `main` | `421bb67` | `pkg/chat/{register,workflow,instructions}.go`, `go.mod` |
+| `gfx-labs/protocol7-selfdev`, `master` | `7647e4c` | `protocol7-selfdev/pkg/cli/wire.go`, `protocol7-selfdev/pkg/workflow/chat/{base,workflow,instructions}.go`, `protocol7-selfdev/pkg/web/{server,chats,chatservice,chatworker,scope,access,statejson,page,a2a}.go`, `protocol7-selfdev/pkg/integration/a2a/a2a.go`, `protocol7-selfdev/pkg/web/ui/src/pages/{ChatsPage,ChatView}.tsx`, UI API types |
+| `oku-trade/oku-review`, `main` | `2936313` | `oku-review/pkg/chat/{register,workflow,instructions}.go`, `go.mod` |
+| `oku-trade/oku-development`, `main` | `421bb67` | `oku-development/pkg/chat/{register,workflow,instructions}.go`, `go.mod` |
 
 The SDK and oku-review had no open PRs. The platform had [protocol7-selfdev#68](https://github.com/gfx-labs/protocol7-selfdev/pull/68), for navi GitHub access. oku-development had [oku-development#30](https://github.com/oku-trade/oku-development/pull/30), for production auditing. Neither implements subchats. Recheck before each implementation PR because these repositories are active.
 
@@ -54,13 +54,13 @@ The protobuf contract already has the relations:
 
 `SelfdevParent` already indexes the immediate parent. `SelfdevProject`, `SelfdevOwner`, `SelfdevKind` and the `contract` memo already exist. `ContractVersion` is 2. `SelfdevParent` is also used by escalations, so a relation query must restrict workflow type.
 
-The core project wraps `base.NewWorkflow(Options(...))` and registers it in `pkg/cli/wire.go`. Both oku apps call `base.Register(worker, options)` in `pkg/chat/register.go`. Their custom instructions already describe child tasks. Their fetched SDK pins are `77cb3552` for oku-review and `07ab666d` for oku-development. The platform pin is `a503227b`. No app needs another app's worker image to obtain these tools.
+The core project wraps `base.NewWorkflow(Options(...))` and registers it in `protocol7-selfdev/pkg/cli/wire.go`. Both oku apps call `base.Register(worker, options)` in `oku-review/pkg/chat/register.go` and `oku-development/pkg/chat/register.go`. Their custom instructions already describe child tasks. Their fetched SDK pins are `77cb3552` for oku-review and `07ab666d` for oku-development. The platform pin is `a503227b`. No app needs another app's worker image to obtain these tools.
 
 ### Gaps found by source inspection
 
 - `navi.KindOf` classifies any ordinary request with an owner as `session`. Subchats therefore appear in Sessions, not in the Chats list. `ChatsPage.tsx` renders flat lists, even though summaries carry `parent`.
 - `ChatView.tsx` already has a parent link and a children panel. Children link to `/s/`, show only working/attention/finished, and inherit the owner-controlled session UI. The API's `refuseSession` and the separate A2A stop implementation refuse to stop them.
-- The UI is React under `pkg/web/ui`, not server-rendered chat page templates. `pkg/web/page.go` serves its built assets and SPA entry point.
+- The UI is React under `protocol7-selfdev/pkg/web/ui`, not server-rendered chat page templates. `protocol7-selfdev/pkg/web/page.go` serves its built assets and SPA entry point.
 - A child currently auto-closes after a turn without attention, pending messages or open escalations. That condition does not check its own live children. A child that spawns a grandchild can close and cancel it before consuming its result.
 - A stopped child can satisfy the same auto-close condition. Merely exposing the existing Stop API would therefore not give it the root chat's stop behavior.
 - A child record is appended before its start is acknowledged. Failed starts must settle that record and release the live-child count, not leave a phantom child. This needs a focused check of the start/future ordering.
@@ -221,7 +221,7 @@ This document is PR 0. User decisions were confirmed on 2026-11-20 at 11:23Z. Me
 | 1 | protocol7 | Additive `ChatView.children` contract and shared subchat classification. Generate Go/TS bindings. buf lint, generation check and breaking check against master. No workflow behavior change |
 | 2 | protocol7 | Versioned lifecycle fixes, child-start failure accounting, stop/attention semantics, descendant-aware completion, close drain and continue-as-new admission. Keep native child futures, existing tool names and bounds. Correct model-slot wording. Focused SDK regression coverage and Temporal server scenarios below |
 | 3 | protocol7-selfdev | Bump the merged SDK revision for navi and core chat. Implement project-checked family projection, combined list, action checks and A2A metadata/cancellation. Update React tree and child page controls, REST/Connect serialization and app instructions where needed. Core worker replay plus API and browser acceptance. No `kubernetes/` or `cdk8s` edits |
-| 4 | oku-review | Bump the merged SDK revision. Keep `pkg/chat/Register` and its own extensions and image. Replay its histories and run a parent/child/grandchild scenario on its worker |
+| 4 | oku-review | Bump the merged SDK revision. Keep `oku-review/pkg/chat/Register` and its own extensions and image. Replay its histories and run a parent/child/grandchild scenario on its worker |
 | 5 | oku-development | Same dependency, replay and lifecycle acceptance for its own worker. Recheck the active audit PR before editing shared dependency files |
 | Release verification | Platform and tenant release owners | Follow normal pin commits and rollouts in core, oku-review, oku-development order. Confirm chat pods roll and recorded chats still replay. No manifest migration is part of the feature |
 

@@ -42,8 +42,11 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
-      # The end-to-end tests in pkg/p7 start a Temporal dev server through the
-      # temporal CLI and skip without it.
+      # The end-to-end tests in pkg/p7 and pkg/orchestration/kubernetes start a
+      # Temporal dev server through the temporal CLI (pkg/support/temporaltest).
+      # They skip without it, so the tests step sets P7_TEST_REQUIRE_TEMPORAL
+      # to fail them instead. Bump TEMPORAL_VERSION to a release tag of
+      # temporalio/cli.
       - name: temporal CLI
         env:
           TEMPORAL_VERSION: 1.9.1
@@ -58,6 +61,8 @@ jobs:
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - name: tests
+        env:
+          P7_TEST_REQUIRE_TEMPORAL: "1"
         run: |
           go test -json -race ./... > test.json || rc=$?
           jq -j 'select(.Action == "output") | .Output' test.json

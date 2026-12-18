@@ -25,6 +25,7 @@ import (
 	"github.com/gfx-labs/protocol7/pkg/execution/snapshot/snapshottest"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/coreworker"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/kubernetes"
+	"github.com/gfx-labs/protocol7/pkg/support/temporaltest"
 )
 
 // waitingOwner runs until it is signalled, failingOwner fails at once.
@@ -59,7 +60,7 @@ func (l *logLines) String() string {
 // Temporal development server, with the worker's real session activities
 // answering for the pods' sessions.
 func TestReconcileDeletesSessionPodsThatNothingOwns(t *testing.T) {
-	temporalClient := sharedTemporalClient(t)
+	temporalClient := temporaltest.Shared(t).Client()
 	ctx := t.Context()
 
 	// The kubernetes worker, with the probe workflow.
@@ -239,7 +240,7 @@ func TestReconcileDeletesSessionPodsThatNothingOwns(t *testing.T) {
 // The reconciler's loop reconciles when it starts and again on each tick,
 // and stops.
 func TestReconcilerRunsAtStartAndOnEachInterval(t *testing.T) {
-	temporalClient := sharedTemporalClient(t)
+	temporalClient := temporaltest.Shared(t).Client()
 	api := newFakeKubeAPI()
 	apiServer := api.start(t)
 	pods := newTestPods(t, apiServer.URL, "", kubernetes.Config{ReconcileInterval: 100 * time.Millisecond}, nil)

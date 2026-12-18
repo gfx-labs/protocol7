@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/gfx-labs/protocol7/pkg/support/temporaltest"
 	"os"
 	"strings"
 	"testing"
@@ -42,7 +43,7 @@ func TestMain(m *testing.M) {
 		os.Exit(acpshim.Main(os.Args[1:], os.Stdout, os.Stderr))
 	}
 	code := m.Run()
-	stopSharedTemporal()
+	temporaltest.StopShared()
 	os.Exit(code)
 }
 

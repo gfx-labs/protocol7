@@ -1,59 +1,21 @@
 package p7_test
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
-	"sync"
 	"sync/atomic"
 	"testing"
 
 	"go.temporal.io/sdk/client"
-	"go.temporal.io/sdk/testsuite"
 
 	"github.com/gfx-labs/protocol7/pkg/execution/session"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/coreworker"
 	"github.com/gfx-labs/protocol7/pkg/p7"
+	"github.com/gfx-labs/protocol7/pkg/support/temporaltest"
 )
 
-var (
-	sharedServerOnce sync.Once
-	sharedServer     *testsuite.DevServer
-	sharedServerErr  error
-	sharedServerSkip string
-	stackSeq         atomic.Int64
-)
-
-// sharedTemporal returns a Temporal development server shared by every test in
-// this package. It is started lazily on first use and stopped by TestMain.
-func sharedTemporal(t *testing.T) *testsuite.DevServer {
-	t.Helper()
-	sharedServerOnce.Do(func() {
-		temporalCLI, err := exec.LookPath("temporal")
-		if err != nil {
-			sharedServerSkip = "the temporal CLI is not on PATH"
-			return
-		}
-		sharedServer, sharedServerErr = testsuite.StartDevServer(context.Background(), testsuite.DevServerOptions{
-			ExistingPath: temporalCLI, LogLevel: "error", Stdout: os.Stderr, Stderr: os.Stderr,
-		})
-	})
-	if sharedServerSkip != "" {
-		t.Skip(sharedServerSkip)
-	}
-	if sharedServerErr != nil {
-		t.Fatal(sharedServerErr)
-	}
-	return sharedServer
-}
-
-func stopSharedTemporal() {
-	if sharedServer != nil {
-		_ = sharedServer.Stop()
-	}
-}
+var stackSeq atomic.Int64
 
 // uniqueID returns a package-unique identifier with prefix so tests sharing
 // one Temporal server never collide on task queues, hosts or workflow IDs.
@@ -93,7 +55,7 @@ func startStack(t *testing.T, agentVar string, register func(*p7.Worker)) *testS
 // task queue and Temporal address are set here.
 func startStackWith(t *testing.T, agentVar string, config p7.WorkerConfig, register func(*p7.Worker)) *testStack {
 	t.Helper()
-	server := sharedTemporal(t)
+	server := temporaltest.Shared(t)
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

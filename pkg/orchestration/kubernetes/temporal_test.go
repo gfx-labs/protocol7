@@ -4,61 +4,22 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"go.temporal.io/sdk/client"
-	"go.temporal.io/sdk/testsuite"
+
+	"github.com/gfx-labs/protocol7/pkg/support/temporaltest"
 )
 
-var (
-	temporalOnce       sync.Once
-	temporalServer     *testsuite.DevServer
-	temporalSkipReason string
-	temporalStartErr   error
-	testSeq            atomic.Uint64
-)
+var testSeq atomic.Uint64
 
 // TestMain stops the shared Temporal development server once all tests finish.
 func TestMain(m *testing.M) {
 	code := m.Run()
-	if temporalServer != nil {
-		_ = temporalServer.Stop()
-	}
+	temporaltest.StopShared()
 	os.Exit(code)
-}
-
-// sharedTemporalClient lazily starts one Temporal development server for the
-// package and returns its client. Tests sharing it use unique workflow IDs,
-// pool names, and non-shared task queues, and terminate open workflows on
-// cleanup.
-func sharedTemporalClient(t *testing.T) client.Client {
-	t.Helper()
-	temporalOnce.Do(func() {
-		temporalCLI, err := exec.LookPath("temporal")
-		if err != nil {
-			temporalSkipReason = "the temporal CLI is not on PATH"
-			return
-		}
-		server, err := testsuite.StartDevServer(context.Background(), testsuite.DevServerOptions{
-			ExistingPath: temporalCLI, LogLevel: "error", Stdout: os.Stderr, Stderr: os.Stderr,
-		})
-		if err != nil {
-			temporalStartErr = err
-			return
-		}
-		temporalServer = server
-	})
-	if temporalSkipReason != "" {
-		t.Skip(temporalSkipReason)
-	}
-	if temporalStartErr != nil {
-		t.Fatal(temporalStartErr)
-	}
-	return temporalServer.Client()
 }
 
 func uniqueID(prefix string) string {

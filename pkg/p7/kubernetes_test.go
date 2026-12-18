@@ -18,6 +18,7 @@ import (
 	"github.com/gfx-labs/protocol7/pkg/execution/session"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/coreworker"
 	"github.com/gfx-labs/protocol7/pkg/p7"
+	"github.com/gfx-labs/protocol7/pkg/support/temporaltest"
 )
 
 // fakePods stands in for the kubernetes backend: starting a pod starts a
@@ -162,7 +163,7 @@ func kubernetesWorkflow(ctx workflow.Context, prompt string) (string, error) {
 // worker in its own pod, on the session's own queue, and closing deletes
 // the pod. The pod's owner is the workflow that opened it.
 func TestAKubernetesSessionRunsInItsOwnPod(t *testing.T) {
-	server := sharedTemporal(t)
+	server := temporaltest.Shared(t)
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -217,7 +218,7 @@ func TestAKubernetesSessionRunsInItsOwnPod(t *testing.T) {
 // A session whose pod is deleted goes on in a new pod: the turn that finds
 // nobody on the session's queue makes the pod again, and runs in it.
 func TestALostPodIsMadeAgain(t *testing.T) {
-	server := sharedTemporal(t)
+	server := temporaltest.Shared(t)
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

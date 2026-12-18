@@ -24,6 +24,7 @@ import (
 	"github.com/gfx-labs/protocol7/pkg/execution/snapshot/snapshottest"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/coreworker"
 	"github.com/gfx-labs/protocol7/pkg/p7"
+	"github.com/gfx-labs/protocol7/pkg/support/temporaltest"
 )
 
 const testPool = "0123456789abcdef"
@@ -176,7 +177,7 @@ func poolMemoryWorkflow(ctx workflow.Context, poolName, content string) (string,
 // snapshot, and not the other session's. Closing gives back the place and
 // deletes the snapshot.
 func TestSessionsOfAPoolAreRecoveredOnAnotherWorker(t *testing.T) {
-	server := sharedTemporal(t)
+	server := temporaltest.Shared(t)
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

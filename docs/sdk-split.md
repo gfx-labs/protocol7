@@ -15,18 +15,18 @@ protocol7-selfdev stays the platform: navi web UI, PDP, grants, network, identit
 For the first version of this design, at these revisions:
 
 - protocol7 `origin/master` (pkg groups `domain`, `execution`, `orchestration`, `p7`, `support`, `transport`, and `pkg/support/config`).
-- protocol7-selfdev `origin/master` at `e0e2bb9`, `pkg/workflow/chat/{chat,escalation,handler,integrationtools}.go`, the names `pkg/web` uses from the workflow packages, `pkg/cli/{cli,wire,files}.go`, and `containers/selfdev/Dockerfile`.
+- protocol7-selfdev `origin/master` at `e0e2bb9`, `protocol7-selfdev/pkg/workflow/chat/{chat,escalation,handler,integrationtools}.go`, the names `protocol7-selfdev/pkg/web` uses from the workflow packages, `protocol7-selfdev/pkg/cli/{cli,wire,files}.go`, and `protocol7-selfdev/containers/selfdev/Dockerfile`.
 - oku-review `origin/main`: `kubernetes/{selfdev,p7-worker}.yaml`, `Dockerfile`. oku-development `origin/main`: file list of `kubernetes/` and `images/`.
 
 For this revision, at protocol7 `3b13cac` and protocol7-selfdev `6382237`:
 
-- Every file of protocol7-selfdev `pkg/workflow/chat` that is not a test: `chat.go`, `workflow.go`, `children.go`, `escalate.go`, `escalation.go`, `handler.go`, `handleractivities.go`, `handlertools.go`, `pool.go`, `recovery.go`, `scope.go`, and the tool files (`issuetools.go`, `pulltools.go`, `learningtools.go`, `integrationtools.go`, `design.go`, `artifacts.go`, `operator.go`, `probes.go`). The chat tests `workflow_test.go` and `escalation_test.go`, and `replay_test.go`.
-- `pkg/cli/wire.go` (what the worker registers), `pkg/web/health.go` (the poller count navi already reads), the Worker Versioning section of `kubernetes/README.md` and `workerVersioning` in `kubernetes/cdk8s/src/shared.ts`.
+- Every file of `protocol7-selfdev/pkg/workflow/chat` that is not a test: `chat.go`, `workflow.go`, `children.go`, `escalate.go`, `escalation.go`, `handler.go`, `handleractivities.go`, `handlertools.go`, `pool.go`, `recovery.go`, `scope.go`, and the tool files (`issuetools.go`, `pulltools.go`, `learningtools.go`, `integrationtools.go`, `design.go`, `artifacts.go`, `operator.go`, `probes.go`). The chat tests `workflow_test.go` and `escalation_test.go`, and `replay_test.go`.
+- `protocol7-selfdev/pkg/cli/wire.go` (what the worker registers), `protocol7-selfdev/pkg/web/health.go` (the poller count navi already reads), the Worker Versioning section of `kubernetes/README.md` and `workerVersioning` in `kubernetes/cdk8s/src/shared.ts`.
 - protocol7 `pkg/domain/navi`, `pkg/p7/{session,tool,worker}.go`, `pkg/orchestration/upgrade`, `pkg/support/prompt`.
 
 Not checked:
 
-- The frontend (`pkg/web/ts`) beyond a grep.
+- The frontend (`protocol7-selfdev/pkg/web/ui`) beyond a grep.
 - Whether the oku Temporal namespaces run versioned workers. The core namespace does not: `workerVersioning` is `false` in `shared.ts`, so a deploy replaces the worker and running core chats replay on the new code.
 - No build, test or Temporal command was run for this document. The PRs in section 5 list the tests that prove each step.
 
@@ -104,19 +104,18 @@ Placement in protocol7 follows its groups: `domain` for types, `orchestration` f
 | Package | From protocol7-selfdev |
 | --- | --- |
 | `pkg/domain/navi`, `pkg/domain/scope` | the wire names and types, the scope part of `acl` |
-| `pkg/orchestration/upgrade`, `pkg/orchestration/rollout` | `pkg/workflow/upgrade`, `pkg/workflow/rollout` |
-| `pkg/transport/linear`, `githubapi`, `githubapp` | `pkg/integration/*` |
-| `pkg/execution/artifact`, `pkg/execution/design` | `pkg/workspace/*` |
-| `pkg/execution/kubeop` | the `Writer` and its request types |
+| `pkg/orchestration/upgrade`, `pkg/orchestration/rollout` | the former `protocol7-selfdev/pkg/workflow/upgrade` and `protocol7-selfdev/pkg/workflow/rollout`, which moved here |
+| `pkg/transport/linear`, `githubapi`, `githubapp` | `protocol7-selfdev/pkg/integration/*` |
+| `pkg/execution/artifact`, `pkg/execution/design` | `protocol7-selfdev/pkg/workspace/*` |
 | `pkg/transport/cli` `p7-worker files` | the files command |
 
 These stay. They are libraries an app calls, not workflows it must run.
 
 ### The base chat (PR 7)
 
-`pkg/orchestration/chat` is drawn from protocol7-selfdev `pkg/workflow/chat`. The base is what navi's contract (`pkg/domain/navi`) needs, plus the turn loop that serves it:
+`pkg/orchestration/chat` is drawn from `protocol7-selfdev/pkg/workflow/chat`. The base is what navi's contract (`pkg/domain/navi`) needs, plus the turn loop that serves it:
 
-| Base part | From (protocol7-selfdev `pkg/workflow/chat`) |
+| Base part | From (`protocol7-selfdev/pkg/workflow/chat`) |
 | --- | --- |
 | `State`, the query `state` (navi `ChatState`), the contract memo and search attributes at start | `chat.go` |
 | messages queued in order, one turn each on a p7 session, the hidden context of the first turn, a person's guidance on a session | `workflow.go`, `chat.go` |
@@ -136,17 +135,17 @@ Everything else is an extension the app passes in, and stays in the app's reposi
 | --- | --- | --- |
 | issue tools (`issue_*`) and their activities | `issuetools.go`, `issueactivities.go` | each app that wants them |
 | pull request tools (`pr_*`) | `pulltools.go`, `pullactivities.go` | each app that wants them |
-| learning tools and the first-turn brief | `learningtools.go`, `pkg/workflow/learning` | each app that wants them, on the SDK's log |
+| learning tools and the first-turn brief | `learningtools.go`, the learning tools of protocol7-selfdev (their old home, `protocol7-selfdev/pkg/workflow/learning`, is gone: the log moved to `pkg/orchestration/learning`) | each app that wants them, on the SDK's log |
 | the escalation handler (an agent that decides before a person) | `handler.go`, `handleractivities.go`, `handlertools.go` | each app that wants one. Without it an escalation goes to a person at once |
-| operator credentials | `operator.go`, `pkg/cluster/kubeop` `Broker` | protocol7-selfdev only |
-| probes | `probes.go`, `pkg/cluster/probe` | protocol7-selfdev only |
+| operator credentials | `operator.go`, `protocol7-selfdev/pkg/cluster/kubeop` `Broker` | protocol7-selfdev only |
+| probes | `probes.go`, `protocol7-selfdev/pkg/cluster/probe` | protocol7-selfdev only |
 | design board and picks | `design.go` | each app that wants it, on `pkg/execution/design` |
 | artifacts | `artifacts.go` | each app that wants it, on `pkg/execution/artifact` |
 | Linear and web tools | `integrationtools.go`, `linearactivities.go`, `webactivities.go` | each app that wants them, on `pkg/transport/linear` |
 | the instructions of a chat (repositories, review rules, issue rules) | `chat.go` `instructions` | each app. The base has a short default |
-| issue, review and learning workflows | `pkg/workflow/{issue,review,learning}` | each app that wants them |
+| issue, review and learning workflows | `protocol7-selfdev/pkg/workflow/{issue,review}` and the curator in `protocol7-selfdev/pkg/workflow/curator` | each app that wants them |
 
-protocol7 ships no replay harness. Each app keeps replay tests of its own histories with its own extensions, as protocol7-selfdev does in `pkg/workflow/chat/replay_test.go`.
+protocol7 ships no replay harness. Each app keeps replay tests of its own histories with its own extensions, as protocol7-selfdev does in `protocol7-selfdev/pkg/workflow/chat/replay_test.go`.
 
 ### The extension API
 
@@ -357,7 +356,7 @@ The session worker and files server are not app code: the app's image builds `gi
 
 ### What each oku repo builds
 
-- **oku-review** builds one image from its `Dockerfile`, with three binaries: `oku-review` (reviewer-a today, plus a new `selfdev-worker` subcommand from section 3), and `p7-worker` and `p7acpshim` built from the pinned protocol7 module. The session tools that `containers/selfdev/Dockerfile` adds today (node, towa, gh, kubectl, chromium for screenshots) move to a stage of this Dockerfile, or to a second image `oku-review-session` if the reviewer image should stay small. Prompts are embedded, or mounted from a ConfigMap generated from `kubernetes/`.
+- **oku-review** builds one image from its `Dockerfile`, with three binaries: `oku-review` (reviewer-a today, plus a new `selfdev-worker` subcommand from section 3), and `p7-worker` and `p7acpshim` built from the pinned protocol7 module. The session tools that `protocol7-selfdev/containers/selfdev/Dockerfile` adds today (node, towa, gh, kubectl, chromium for screenshots) move to a stage of this Dockerfile, or to a second image `oku-review-session` if the reviewer image should stay small. Prompts are embedded, or mounted from a ConfigMap generated from `kubernetes/`.
 - **oku-development** does the same in `images/Dockerfile` with an `oku-development selfdev-worker` subcommand and its own tools for the trade, retail and backend workers.
 
 ### What the manifests become
@@ -384,7 +383,7 @@ protocol7-selfdev's core chat runs unversioned (`workerVersioning` is `false`), 
 
 ## 4a. A project with no chat worker
 
-A project whose Temporal namespace has no poller on `navi.TaskQueue` (`DescribeTaskQueue`, as `pkg/web/health.go` reads it) has no chat. navi says the chat is not set up for that project, and refuses to start or message a chat there, in the web API, on the project page and over A2A, instead of starting a workflow that never runs. Temporal lists a poller for some minutes after its last poll, so a worker that has just stopped still counts for a while.
+A project whose Temporal namespace has no poller on `navi.TaskQueue` (`DescribeTaskQueue`, as `protocol7-selfdev/pkg/web/health.go` reads it) has no chat. navi says the chat is not set up for that project, and refuses to start or message a chat there, in the web API, on the project page and over A2A, instead of starting a workflow that never runs. Temporal lists a poller for some minutes after its last poll, so a worker that has just stopped still counts for a while.
 
 ## 5. Sequenced PRs
 
@@ -394,13 +393,13 @@ Each PR merges alone and leaves every deployment working.
 | --- | --- | --- | --- | --- |
 | 1 | protocol7 | Add `pkg/domain/navi` and `pkg/domain/scope`. | `go test ./pkg/domain/navi` decodes a recorded `State`. | merged (#34) |
 | 2 | protocol7-selfdev | Workflow constants become aliases of `navi`. Set the `contract` memo. | Existing replay tests pass unchanged. | merged |
-| 3 | protocol7-selfdev | `pkg/web` and `cmd/webhooks` import `navi`, not workflow packages. | `go list -deps ./pkg/web` shows no `pkg/workflow/`. | merged |
+| 3 | protocol7-selfdev | `protocol7-selfdev/pkg/web` and `protocol7-selfdev/cmd/webhooks` import `navi`, not workflow packages. | `go list -deps ./pkg/web` shows no `protocol7-selfdev/pkg/workflow/`. | merged |
 | 4 | protocol7 | Move `upgrade`, `rollout`, `linear`, `githubapi`, `githubapp`, `artifact`. | Moved tests pass in CI. | merged (#35) |
 | 5 | protocol7-selfdev | Import PR 4's packages, delete the copies. | `go test ./...` and a deploy. | merged |
 | 6 | protocol7 | Move `design`, the kubeop `Writer` and `p7-worker files`. | `go test ./pkg/execution/...`. | merged (#41) |
 | 7 | protocol7 | Add `pkg/orchestration/chat`: the base chat of section 2 with `Options`, `Register` and `NewWorkflow`. No issue, review, learning, probe or operator code, no replay harness. | A test on Temporal's test environment: a turn, a tool an extension adds, stop, an escalation answered by a person, continue-as-new onto a changed target build. | merged (#47, `1399d50`) |
 | 7b | protocol7-selfdev | navi's "chat not set up" state (section 4a) in the web API, the project page and A2A. | A web test with a project whose namespace has no poller: start and message are refused with that message. | merged (#138) |
-| 8 | protocol7-selfdev | The core chat registers the SDK base with today's tools, instructions and hooks as extensions. `pkg/workflow/chat` keeps the extensions, the handler and the replay tests. Issue, review, learning and probe stay in this repo. | `go test ./...`. The replay test runs the oku and oku-review histories already in `testdata` and a core history recorded before the switch. Deploy, and a running core chat answers a message on the new build. | merged (#139, `3b757f9`), deployed, a chat started before the switch answered on the new build |
+| 8 | protocol7-selfdev | The core chat registers the SDK base with today's tools, instructions and hooks as extensions. `protocol7-selfdev/pkg/workflow/chat` keeps the extensions, the handler and the replay tests. Issue, review, learning and probe stay in this repo. | `go test ./...`. The replay test runs the oku and oku-review histories already in `testdata` and a core history recorded before the switch. Deploy, and a running core chat answers a message on the new build. | merged (#139, `3b757f9`), deployed, a chat started before the switch answered on the new build |
 | 9 | oku-review | Turn on Worker Versioning on the current image (tenant cutover step 1). Settings in a ConfigMap read by `--config`. | `temporal worker deployment describe` lists the build. A new chat starts pinned. | |
 | 10 | oku-review | A `selfdev-worker` subcommand that registers the base chat with oku-review's extensions, p7-worker and session tools in the Dockerfile, and the `selfdev-next` Deployment, not promoted (step 2). | Image builds. The pod polls. A replay test in oku-review of a history its new build wrote. | |
 | 11 | oku-review | Promote the tenant build, swap `p7-worker` and `files` images, delete the old Deployment, add the image grep check (steps 3 to 5). | Old build's pinned count reaches zero. A chat opened in navi on oku-review runs a turn. The grep check passes. | |
@@ -415,7 +414,7 @@ The first version of this plan moved `learning`, `review`, `issue`, `probe` and 
 Decided 2026-11-22 (user), and narrowed the same day (eddy). The learnings log was copied unchanged into protocol7-selfdev, oku-development and oku-review, so the log lives in `pkg/orchestration/learning` now, with `learningtest` beside it. The SDK provides the log and its storage and holds no curation and no prompt text. Each app builds its own curation on the log.
 
 - The SDK holds the `Entry`, `Scope`, `Source` and `State` types and their validation (with the secret check), the learning workflow (one per entry, the memo, the search attribute, the decide update), the `Store` (`Record`, `List`, `Get`, `Decide`), and the `Record` and `Decide` activities, which only write the log. `learning.Register` registers the workflow and those two activities. `learning.RegisterWorkflow` registers the workflow alone, for an app that registers its own activities under the same names. An entry may carry an opaque `Vector` and `VectorModel`, which the SDK stores and does not compute. `pkg/support/embedding` is a plain client that an app uses to compute them.
-- Each app writes the rest: search and ranking, the brief for a first prompt, scope scoring, semantic ranking, duplicate holding, area suggestion, the thresholds and areas settings, embedding entries when they are first needed, `Format`, and the chat tools (`learning_record`, `learning_search`, `learning_decide`) with their instructions and every text a model reads. protocol7-selfdev's `pkg/workflow/curation` is the first.
+- Each app writes the rest: search and ranking, the brief for a first prompt, scope scoring, semantic ranking, duplicate holding, area suggestion, the thresholds and areas settings, embedding entries when they are first needed, `Format`, and the chat tools (`learning_record`, `learning_search`, `learning_decide`) with their instructions and every text a model reads. The first is `protocol7-selfdev/pkg/workflow/curation`.
 - The workflow is registered as `selfdev.Learning`, the activities as `LearningRecord`, `LearningSearch`, `LearningBrief` and `LearningDecide`, and the memo and search attributes keep their formats. An app's curation activities keep those names, `LearningSearch` and `LearningBrief` and its own `LearningRecord` that replaces the SDK's and calls it to write, so that running entries and chats started on an app's own copy replay.
 
 ### The curator (2026-11-22)

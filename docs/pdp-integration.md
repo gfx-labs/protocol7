@@ -208,7 +208,7 @@ harness, git, tools --HTTPS_PROXY=http://127.0.0.1:<port>--> runner forwarder --
 
 The shape was run locally with a plain forwarder in place of the mTLS one: `HTTPS_PROXY` pointed at a loopback port that copied bytes to PDP's Unix socket. The harness and curl both worked through it, including `CONNECT` and interception. The mTLS leg, the runner code and SVID rotation on a long-lived connection were untested when this was written.
 
-Run since, with `pdp forward` in place of runner code (PDP `docs/acceptance.md` has the detail):
+Run since, with `pdp forward` in place of runner code (`pdp/docs/acceptance.md` has the detail):
 
 - **The mTLS leg works** with a real SPIRE server and agent. Another SPIFFE ID is refused.
 - **Rotation needed two PDP changes.** PDP verifies the caller's certificate on every request, so a connection that outlived its certificate answered 401 and stayed open. PDP now closes a connection after a 401, and stops reusing a connection in the last quarter of its certificate's lifetime. With both, 31 of 31 requests answered 200 across rotations.
