@@ -132,6 +132,23 @@ func (c *Client) LoadSession(ctx context.Context, sessionID, workingDirectory st
 	return nil
 }
 
+// ModelOption is the ID of the config option that holds a session's model,
+// which SetModel sets.
+const ModelOption = "model"
+
+// SetModel sets the model of a conversation through its model config option.
+// The harness answers with an *acp.RequestError when it has no such option
+// or does not take the model.
+func (c *Client) SetModel(ctx context.Context, sessionID, model string) error {
+	_, err := c.acp.SetSessionConfigOption(ctx, acp.SetSessionConfigOptionRequest{ValueId: &acp.SetSessionConfigOptionValueId{
+		ConfigId: ModelOption, SessionId: acp.SessionId(sessionID), Value: acp.SessionConfigValueId(model),
+	}})
+	if err != nil {
+		return c.explain("session/set_config_option", err)
+	}
+	return nil
+}
+
 // Prompt sends one prompt and returns when the turn has ended. It does not
 // take a context: ending the wait must not cancel the turn, because a turn
 // outlives the worker that started it. Close ends the wait and leaves the
