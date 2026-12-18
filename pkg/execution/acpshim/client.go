@@ -6,6 +6,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 
 	acp "github.com/gfx-labs/go-acp"
@@ -32,8 +33,13 @@ type Client struct {
 
 // Connect dials the shim of dir. A session opened or loaded on the connection
 // offers tools.Specs to the agent, answers calls via tools.Call, and decides
-// permission requests via tools.Decide (allowing every request when nil).
-func Connect(ctx context.Context, dir string, tools Tools) (*Client, error) {
+// permission requests via tools.Decide (allowing every request when nil). A
+// connection that ends with a failure rather than a close by either side is
+// logged to logger.
+func Connect(ctx context.Context, dir string, tools Tools, logger *slog.Logger) (*Client, error) {
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
 	connection, reader, welcome, err := acphost.Connect(ctx, dir, acphost.WithMethodPrefix(methodPrefix))
 	if err != nil {
 		if reason := ExitReason(dir); reason != "" {
@@ -53,7 +59,11 @@ func Connect(ctx context.Context, dir string, tools Tools) (*Client, error) {
 	}
 	go func() {
 		defer close(client.served)
-		_ = client.acp.Serve(context.Background())
+		// Serve returns nil when the shim closes the connection and
+		// net.ErrClosed when Close does.
+		if err := client.acp.Serve(context.Background()); err != nil && !errors.Is(err, net.ErrClosed) {
+			logger.Warn("the shim connection failed", "dir", dir, "error", err)
+		}
 	}()
 	return client, nil
 }

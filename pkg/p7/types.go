@@ -60,14 +60,15 @@ type EventKind = domain.EventKind
 
 // Kinds of session event.
 const (
-	EventPrompt     = domain.EventPrompt
-	EventMessage    = domain.EventMessage
-	EventThought    = domain.EventThought
-	EventToolCall   = domain.EventToolCall
-	EventToolUpdate = domain.EventToolUpdate
-	EventPlan       = domain.EventPlan
-	EventUsage      = domain.EventUsage
-	EventTurnEnd    = domain.EventTurnEnd
+	EventPrompt      = domain.EventPrompt
+	EventMessage     = domain.EventMessage
+	EventThought     = domain.EventThought
+	EventToolCall    = domain.EventToolCall
+	EventToolUpdate  = domain.EventToolUpdate
+	EventPlan        = domain.EventPlan
+	EventUsage       = domain.EventUsage
+	EventTurnEnd     = domain.EventTurnEnd
+	EventDecodeError = domain.EventDecodeError
 )
 
 // ToolEvent is a tool call or an update to one.

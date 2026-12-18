@@ -19,14 +19,15 @@ type EventKind string
 
 // Kinds of session event.
 const (
-	EventPrompt     EventKind = "prompt"      // a prompt was sent to the agent
-	EventMessage    EventKind = "message"     // a piece of the agent's answer
-	EventThought    EventKind = "thought"     // a piece of the agent's reasoning, as ACP exposes it
-	EventToolCall   EventKind = "tool_call"   // a tool call started
-	EventToolUpdate EventKind = "tool_update" // a tool call changed or finished
-	EventPlan       EventKind = "plan"        // the agent's plan, whole
-	EventUsage      EventKind = "usage"       // a model request of the turn was counted
-	EventTurnEnd    EventKind = "turn_end"    // the turn ended
+	EventPrompt      EventKind = "prompt"       // a prompt was sent to the agent
+	EventMessage     EventKind = "message"      // a piece of the agent's answer
+	EventThought     EventKind = "thought"      // a piece of the agent's reasoning, as ACP exposes it
+	EventToolCall    EventKind = "tool_call"    // a tool call started
+	EventToolUpdate  EventKind = "tool_update"  // a tool call changed or finished
+	EventPlan        EventKind = "plan"         // the agent's plan, whole
+	EventUsage       EventKind = "usage"        // a model request of the turn was counted
+	EventTurnEnd     EventKind = "turn_end"     // the turn ended
+	EventDecodeError EventKind = "decode_error" // a journal frame could not be fully decoded
 )
 
 // SessionEvent is one decoded journal frame.
@@ -37,7 +38,7 @@ type SessionEvent struct {
 	Kind    EventKind `json:"kind"`
 	// Turn is the ID of the turn a prompt starts.
 	Turn string `json:"turn,omitempty"`
-	// Text is the prompt, or a piece of a message or thought.
+	// Text is the prompt, a piece of a message or thought, or a decode diagnostic.
 	Text string      `json:"text,omitempty"`
 	Tool *ToolEvent  `json:"tool,omitempty"`
 	Plan []PlanEntry `json:"plan,omitempty"`

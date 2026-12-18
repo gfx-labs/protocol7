@@ -83,6 +83,8 @@ func TestALoadedConversationIsNotShownTwice(t *testing.T) {
 	for _, frame := range readJournal(t) {
 		for _, event := range decoder.Decode(frame) {
 			switch event.Kind {
+			case domain.EventDecodeError:
+				t.Errorf("frame %d: %s", event.Seq, event.Text)
 			case domain.EventPrompt:
 				prompts++
 			case domain.EventTurnEnd:
@@ -108,6 +110,145 @@ func frames(t *testing.T, messages ...[2]string) []domain.Frame {
 		out = append(out, domain.Frame{Seq: int64(index + 1), T: 1700000000000 + int64(index), From: message[0], Msg: json.RawMessage(message[1])})
 	}
 	return out
+}
+
+// startPrompt is a prompt that starts turn t1, so that an answer after it
+// ends a turn.
+const startPrompt = `{"id":1,"method":"session/prompt","params":{"_meta":{"p7":{"turn":"t1"}},"prompt":[{"type":"text","text":"hi"}]}}`
+
+// promptWithMeta is a prompt of a context block and a written block whose
+// _meta is meta.
+func promptWithMeta(meta string) string {
+	return `{"id":1,"method":"session/prompt","params":{"_meta":` + meta + `,"prompt":[{"type":"text","text":"context "},{"type":"text","text":"hi"}]}}`
+}
+
+// usageWithMeta is a usage update of 100 tokens whose _meta is meta.
+func usageWithMeta(meta string) string {
+	return `{"method":"session/update","params":{"update":{"sessionUpdate":"usage_update","used":100,"_meta":` + meta + `}}}`
+}
+
+// A frame, or a part of one, that does not have the expected shape yields a
+// decode error at the frame's sequence number, after the events of what
+// could be read.
+func TestMalformedFrameReportsDecodeError(t *testing.T) {
+	tests := []struct {
+		name, from, msg, part string
+		// prompted starts a turn before the frame.
+		prompted bool
+		before   []domain.EventKind
+	}{
+		{"message", "agent", `{"jsonrpc":`, "JSON-RPC message", false, nil},
+		{"prompt params", "controller", `{"method":"session/prompt","params":{"prompt":"hi"}}`, "session/prompt params", false, nil},
+		{"prompt metadata field", "controller", promptWithMeta(`{"p7":{"turn":42}}`), "session/prompt metadata", false, []domain.EventKind{domain.EventPrompt}},
+		{"prompt metadata", "controller", promptWithMeta(`42`), "session/prompt metadata", false, []domain.EventKind{domain.EventPrompt}},
+		{"update params", "agent", `{"method":"session/update","params":42}`, "session/update params", false, nil},
+		{"update kind", "agent", `{"method":"session/update","params":{"update":{"sessionUpdate":42}}}`, "session/update kind", false, nil},
+		{"message chunk", "agent", `{"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":"hi"}}}`, "agent_message_chunk update", false, nil},
+		{"plan", "agent", `{"method":"session/update","params":{"update":{"sessionUpdate":"plan","entries":{}}}}`, "plan update", false, nil},
+		{"tool call content", "agent", `{"method":"session/update","params":{"update":{"sessionUpdate":"tool_call","toolCallId":"c1","content":"out"}}}`, "tool_call content", false, []domain.EventKind{domain.EventToolCall}},
+		{"usage metadata field", "agent", usageWithMeta(`{"towa":{"model":42}}`), "usage_update metadata", false, []domain.EventKind{domain.EventUsage}},
+		{"usage metadata", "agent", usageWithMeta(`42`), "usage_update metadata", false, []domain.EventKind{domain.EventUsage}},
+		{"response", "agent", `{"id":1,"result":{"stopReason":42}}`, "JSON-RPC result", false, nil},
+		{"error data", "agent", `{"id":1,"error":{"code":-32603,"message":"boom","data":"x"}}`, "JSON-RPC error data", true, []domain.EventKind{domain.EventTurnEnd}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			decoder := journal.NewDecoder("s1")
+			if test.prompted {
+				decoder.Decode(domain.Frame{Seq: 1, From: "controller", Msg: json.RawMessage(startPrompt)})
+			}
+			frame := domain.Frame{Seq: 42, From: test.from, Msg: json.RawMessage(test.msg)}
+			events := decoder.Decode(frame)
+			if len(events) != len(test.before)+1 {
+				t.Fatalf("got %+v, want %v then a decode error", events, test.before)
+			}
+			for index, kind := range test.before {
+				if events[index].Kind != kind {
+					t.Errorf("event %d is %s, want %s", index, events[index].Kind, kind)
+				}
+			}
+			last := events[len(events)-1]
+			if last.Kind != domain.EventDecodeError || last.Seq != frame.Seq || !strings.HasPrefix(last.Text, "decode "+test.part+": ") {
+				t.Errorf("got %+v, want a decode error for %s at frame %d", last, test.part, frame.Seq)
+			}
+		})
+	}
+}
+
+// Unreadable prompt metadata loses only the fields it cannot read: the prompt
+// still starts a turn, keeps a readable turn ID so that the turn is followed
+// to its end, and keeps a readable context count.
+func TestMalformedPromptMetadataKeepsWhatCanBeRead(t *testing.T) {
+	tests := []struct {
+		name, meta, turn, text string
+	}{
+		{"bad context count", `{"p7":{"turn":"t1","context_blocks":"bad"}}`, "t1", "context hi"},
+		{"bad turn", `{"p7":{"turn":42,"context_blocks":1}}`, "", "hi"},
+		{"bad entry", `{"p7":42}`, "", "context hi"},
+		{"bad _meta", `42`, "", "context hi"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			decoder := journal.NewDecoder("s1")
+			turn := journal.NewTurn("t1")
+			var prompts, ends []domain.SessionEvent
+			for _, frame := range frames(t,
+				[2]string{"controller", promptWithMeta(test.meta)},
+				[2]string{"agent", `{"id":1,"result":{"stopReason":"end_turn"}}`},
+			) {
+				for _, event := range decoder.Decode(frame) {
+					turn.Observe(event)
+					switch event.Kind {
+					case domain.EventPrompt:
+						prompts = append(prompts, event)
+					case domain.EventTurnEnd:
+						ends = append(ends, event)
+					}
+				}
+			}
+			if len(prompts) != 1 || prompts[0].Turn != test.turn || prompts[0].Text != test.text {
+				t.Fatalf("prompts = %+v, want one of turn %q and text %q", prompts, test.turn, test.text)
+			}
+			if len(ends) != 1 {
+				t.Errorf("turn ends = %+v, want one", ends)
+			}
+			followed := test.turn == "t1"
+			if turn.Started() != followed || turn.Ended() != followed {
+				t.Errorf("turn t1 started %v ended %v, want both %v", turn.Started(), turn.Ended(), followed)
+			}
+		})
+	}
+}
+
+// Unreadable usage metadata loses only the model: the update still counts.
+func TestMalformedUsageMetadataKeepsTheCount(t *testing.T) {
+	for _, meta := range []string{`{"towa":{"model":42}}`, `{"towa":42}`, `42`, `[]`} {
+		t.Run(meta, func(t *testing.T) {
+			frame := domain.Frame{Seq: 1, From: "agent", Msg: json.RawMessage(usageWithMeta(meta))}
+			events := journal.NewDecoder("s1").Decode(frame)
+			if len(events) == 0 || events[0].Kind != domain.EventUsage || events[0].Usage.Tokens != 100 || events[0].Usage.Model != "" {
+				t.Errorf("events = %+v, want first a usage of 100 tokens with no model", events)
+			}
+		})
+	}
+}
+
+// An update kind this code predates yields nothing, whatever types its
+// fields have, including fields that a known kind reads with another type.
+func TestUnknownUpdateKindsYieldNothing(t *testing.T) {
+	for _, update := range []string{
+		`{"sessionUpdate":"future","used":"ok"}`,
+		`{"sessionUpdate":"future","content":42,"entries":"x","_meta":42}`,
+		`{"used":"ok"}`,
+		`null`,
+	} {
+		t.Run(update, func(t *testing.T) {
+			frame := domain.Frame{Seq: 1, From: "agent", Msg: json.RawMessage(`{"method":"session/update","params":{"update":` + update + `}}`)}
+			if events := journal.NewDecoder("s1").Decode(frame); len(events) != 0 {
+				t.Errorf("events = %+v, want none", events)
+			}
+		})
+	}
 }
 
 // A turn's usage is the sum of its model requests' usage updates, by model,

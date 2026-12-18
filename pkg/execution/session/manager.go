@@ -225,7 +225,7 @@ func (m *Manager) ensure(ctx context.Context, rec *record) (client *acpshim.Clie
 	}
 
 	tools := m.tools(*rec)
-	client, err = acpshim.Connect(ctx, dir, tools)
+	client, err = acpshim.Connect(ctx, dir, tools, m.log)
 	if err != nil {
 		// A harness that exits at once can take its shim down before the
 		// connection is made.
@@ -373,7 +373,7 @@ func (m *Manager) runTurn(ctx context.Context, request domain.TurnRequest, contr
 		if !acpshim.Alive(dir) {
 			return interrupted(p), nil
 		}
-		if client, err = acpshim.Connect(ctx, dir, m.tools(rec)); err != nil {
+		if client, err = acpshim.Connect(ctx, dir, m.tools(rec), m.log); err != nil {
 			return none, err
 		}
 		defer client.Close()

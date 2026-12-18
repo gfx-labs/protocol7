@@ -99,6 +99,9 @@ func (p *pump) take(ctx context.Context, frame domain.Frame) {
 	}
 	p.lastSeq = frame.Seq
 	for _, event := range p.decoder.Decode(frame) {
+		if event.Kind == domain.EventDecodeError {
+			p.log.Warn("decode a journal frame", "session", p.session, "seq", event.Seq, "error", event.Text)
+		}
 		p.turn.Observe(event)
 	}
 	if p.publisher == nil || frame.Seq <= p.published {

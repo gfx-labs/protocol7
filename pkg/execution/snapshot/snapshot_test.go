@@ -68,7 +68,13 @@ func TestARoundTripKeepsModesLinksAndTimes(t *testing.T) {
 	write(t, filepath.Join(root, "work/repo/node_modules/dep/index.js"), "x", 0o644)
 	write(t, filepath.Join(root, "work/target/debug/bin"), "x", 0o755)
 	write(t, filepath.Join(root, "shim/journal.ndjson"), "{}\n", 0o600)
-	if err := os.MkdirAll(filepath.Join(root, "work/empty"), 0o755); err != nil {
+	// The mode is set after Mkdir because the umask masks Mkdir's mode.
+	const emptyMode = 0o755
+	empty := filepath.Join(root, "work/empty")
+	if err := os.Mkdir(empty, emptyMode); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(empty, emptyMode); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink("main.go", filepath.Join(root, "work/repo/link")); err != nil {
@@ -115,7 +121,7 @@ func TestARoundTripKeepsModesLinksAndTimes(t *testing.T) {
 		t.Errorf("long path = %q", got)
 	}
 	for path, want := range map[string]os.FileMode{
-		"work/repo/run.sh": 0o755, "work/repo/secret": 0o600, "work/repo/main.go": 0o644, "work/empty": 0o755 | os.ModeDir,
+		"work/repo/run.sh": 0o755, "work/repo/secret": 0o600, "work/repo/main.go": 0o644, "work/empty": emptyMode | os.ModeDir,
 	} {
 		info, err := os.Lstat(filepath.Join(dest, path))
 		if err != nil {
