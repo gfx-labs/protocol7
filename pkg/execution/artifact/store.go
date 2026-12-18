@@ -99,6 +99,36 @@ func (s *Store) retention() time.Duration {
 // ErrTooLarge is returned for bytes beyond the size limit.
 var ErrTooLarge = errors.New("too large")
 
+// stage copies src into a temporary file, bounded by maxSize, computing its
+// SHA-256 digest and rewinding the file to its start. On success, the caller
+// calls cleanup to close and remove the file.
+func (s *Store) stage(src io.Reader) (file *os.File, digest string, size int64, cleanup func(), err error) {
+	staged, err := os.CreateTemp(s.TempDir, "artifact-*")
+	if err != nil {
+		return nil, "", 0, nil, fmt.Errorf("stage the artifact: %w", err)
+	}
+	cleanup = func() {
+		staged.Close()
+		os.Remove(staged.Name())
+	}
+	hash := sha256.New()
+	limit := s.maxSize()
+	size, err = io.Copy(io.MultiWriter(staged, hash), io.LimitReader(src, limit+1))
+	if err != nil {
+		cleanup()
+		return nil, "", 0, nil, fmt.Errorf("read the artifact: %w", err)
+	}
+	if size > limit {
+		cleanup()
+		return nil, "", 0, nil, fmt.Errorf("the artifact is larger than %d MiB: %w", limit>>20, ErrTooLarge)
+	}
+	if _, err := staged.Seek(0, io.SeekStart); err != nil {
+		cleanup()
+		return nil, "", 0, nil, err
+	}
+	return staged, hex.EncodeToString(hash.Sum(nil)), size, cleanup, nil
+}
+
 // Save stores the bytes of src under their digest and makes name in project
 // point at it. The bytes are staged in a temporary file first, because the
 // key is the digest. The name keeps what it pointed at before.
@@ -109,22 +139,11 @@ func (s *Store) Save(ctx context.Context, project, name, by string, src io.Reade
 	if err := ValidName(name); err != nil {
 		return Version{}, err
 	}
-	staged, err := os.CreateTemp(s.TempDir, "artifact-*")
+	staged, digest, size, cleanup, err := s.stage(src)
 	if err != nil {
-		return Version{}, fmt.Errorf("stage the artifact: %w", err)
+		return Version{}, err
 	}
-	defer os.Remove(staged.Name())
-	defer staged.Close()
-	hash := sha256.New()
-	limit := s.maxSize()
-	size, err := io.Copy(io.MultiWriter(staged, hash), io.LimitReader(src, limit+1))
-	if err != nil {
-		return Version{}, fmt.Errorf("read the artifact: %w", err)
-	}
-	if size > limit {
-		return Version{}, fmt.Errorf("the artifact is larger than %d MiB: %w", limit>>20, ErrTooLarge)
-	}
-	digest := hex.EncodeToString(hash.Sum(nil))
+	defer cleanup()
 	// Bytes that are already there are not sent again, unless they are old
 	// enough that retention may be about to remove them.
 	info, err := s.Blobs.Stat(ctx, blobKey(digest))
@@ -132,9 +151,6 @@ func (s *Store) Save(ctx context.Context, project, name, by string, src io.Reade
 		return Version{}, err
 	}
 	if err != nil || s.now().Sub(info.Modified) > s.retention()/2 {
-		if _, err := staged.Seek(0, io.SeekStart); err != nil {
-			return Version{}, err
-		}
 		if err := s.Blobs.Put(ctx, blobKey(digest), staged, size); err != nil {
 			return Version{}, err
 		}
@@ -197,29 +213,13 @@ func (s *Store) Fetch(ctx context.Context, digest string) (*os.File, func(), err
 		return nil, nil, err
 	}
 	defer reader.Close()
-	staged, err := os.CreateTemp(s.TempDir, "artifact-*")
+	staged, got, _, cleanup, err := s.stage(reader)
 	if err != nil {
-		return nil, nil, fmt.Errorf("stage the artifact: %w", err)
-	}
-	cleanup := func() {
-		staged.Close()
-		os.Remove(staged.Name())
-	}
-	hash := sha256.New()
-	limit := s.maxSize()
-	size, err := io.Copy(io.MultiWriter(staged, hash), io.LimitReader(reader, limit+1))
-	if err == nil && size > limit {
-		err = fmt.Errorf("the artifact is larger than %d MiB: %w", limit>>20, ErrTooLarge)
-	}
-	if err == nil && hex.EncodeToString(hash.Sum(nil)) != digest {
-		err = fmt.Errorf("the stored bytes of sha256:%s do not match their digest", digest)
-	}
-	if err == nil {
-		_, err = staged.Seek(0, io.SeekStart)
-	}
-	if err != nil {
-		cleanup()
 		return nil, nil, err
+	}
+	if got != digest {
+		cleanup()
+		return nil, nil, fmt.Errorf("the stored bytes of sha256:%s do not match their digest", digest)
 	}
 	return staged, cleanup, nil
 }

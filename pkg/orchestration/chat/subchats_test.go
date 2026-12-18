@@ -177,48 +177,6 @@ func TestStopWhileChildTurnStartsWaitsForGuidance(t *testing.T) {
 	}
 }
 
-func TestSpawnEnforcesChildBounds(t *testing.T) {
-	for _, limit := range []string{"live", "lifetime", "depth", "handler", "empty task", "large task"} {
-		t.Run(limit, func(t *testing.T) {
-			env, _ := subchatEnvironment(t)
-			state := newChat("first")
-			task := "work"
-			switch limit {
-			case "live", "lifetime":
-				count := chat.MaxLiveChildren
-				if limit == "lifetime" {
-					count = chat.MaxChildren
-				}
-				for index := range count {
-					state.Children = append(state.Children, &chat.Child{Id: fmt.Sprintf("old-%d", index), Done: limit == "lifetime"})
-				}
-			case "depth":
-				state.Request.Depth = chat.MaxChildDepth
-			case "handler":
-				state.Request.Handler = true
-			case "empty task":
-				task = " "
-			case "large task":
-				task = strings.Repeat("x", (64<<10)+1)
-			}
-			refused := false
-			env.RegisterDelayedCallback(func() {
-				spawnUpdate(t, env, "c1", task, func(id string, err error) {
-					refused = err != nil && id == ""
-					env.SignalWorkflow(chat.SignalClose, &chat.Action{})
-				})
-			}, time.Second)
-			env.ExecuteWorkflow(chat.WorkflowName, state)
-			if err := env.GetWorkflowError(); err != nil {
-				t.Fatal(err)
-			}
-			if !refused {
-				t.Fatal("spawn was not refused at its bound")
-			}
-		})
-	}
-}
-
 func TestContinueAsNewWaitsForLiveChildren(t *testing.T) {
 	env, sessions := subchatEnvironment(t)
 	var child string

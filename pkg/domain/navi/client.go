@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	workflowpb "go.temporal.io/api/workflow/v1"
 	"go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/converter"
@@ -160,55 +160,107 @@ var learningIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 // ValidLearningID says whether id can be a learning's ID.
 func ValidLearningID(id string) bool { return learningIDPattern.MatchString(id) }
 
-// learningListQuery lists every learning Temporal still holds: the open,
-// accepted and applied ones, whose workflow runs, and the covered, rejected
-// and retired ones until their retention ends. A run that continued as new
-// holds an older state under the same workflow ID, and is left out.
-const learningListQuery = "WorkflowType = '" + LearningWorkflow + "' AND (ExecutionStatus = 'Running' OR ExecutionStatus = 'Completed')"
+// LearningQueryRunning lists the learnings whose workflow runs: the open,
+// accepted and applied ones. LearningQueryAll lists the covered, rejected and
+// retired ones too, while Temporal's retention holds them. Both leave out runs
+// that continued as new, which hold an older state under the same workflow ID.
+const (
+	LearningQueryRunning = "WorkflowType = '" + LearningWorkflow + "' AND ExecutionStatus = 'Running'"
+	LearningQueryAll     = "WorkflowType = '" + LearningWorkflow + "' AND (ExecutionStatus = 'Running' OR ExecutionStatus = 'Completed')"
+)
 
-// ListLearnings reads the learnings, open and settled, newest first, at most
-// LearningListLimit. Each one's state is the search attribute's,
-// which a decision changes, and its text is the memo's.
-func ListLearnings(ctx context.Context, temporalClient client.Client) ([]LearningEntry, error) {
+// DecodeLearningExecution decodes a learning workflow's memo into target and
+// returns its indexed LearningState from search attributes (empty when unset).
+// It returns false when the execution has no decodable learning memo.
+func DecodeLearningExecution(execution *workflowpb.WorkflowExecutionInfo, target any) (LearningState, bool) {
+	payload := execution.GetMemo().GetFields()[MemoLearningEntry]
+	if payload == nil {
+		return "", false
+	}
 	data := converter.GetDefaultDataConverter()
-	var entries []LearningEntry
+	if err := data.FromPayload(payload, target); err != nil {
+		return "", false
+	}
+	if attr, ok := execution.GetSearchAttributes().GetIndexedFields()[AttributeLearningState.GetName()]; ok {
+		var state string
+		if data.FromPayload(attr, &state) == nil && state != "" {
+			return LearningState(state), true
+		}
+	}
+	return "", true
+}
+
+// ListLearningExecutions reads up to LearningListLimit learning executions
+// matching query, newest first. decode extracts the entry, its ID and recorded
+// time from each execution; duplicate IDs keep only the first (newest) run.
+func ListLearningExecutions[T any](
+	ctx context.Context,
+	temporalClient client.Client,
+	query string,
+	decode func(*workflowpb.WorkflowExecutionInfo) (entry T, id string, recorded time.Time, ok bool),
+) ([]T, error) {
+	type item struct {
+		entry    T
+		recorded time.Time
+	}
+	var items []item
+	seen := make(map[string]struct{})
 	var token []byte
-	for len(entries) < LearningListLimit {
-		response, err := temporalClient.ListWorkflow(ctx, &workflowservice.ListWorkflowExecutionsRequest{PageSize: 100, NextPageToken: token, Query: learningListQuery})
+	for len(items) < LearningListLimit {
+		response, err := temporalClient.ListWorkflow(ctx, &workflowservice.ListWorkflowExecutionsRequest{PageSize: 100, NextPageToken: token, Query: query})
 		if err != nil {
 			return nil, err
 		}
 		for _, execution := range response.GetExecutions() {
-			var entry LearningEntry
-			if err := data.FromPayload(execution.GetMemo().GetFields()[MemoLearningEntry], &entry); err != nil || entry.ID == "" {
+			entry, id, recorded, ok := decode(execution)
+			if !ok || id == "" {
 				continue
 			}
-			if payload, ok := execution.GetSearchAttributes().GetIndexedFields()[AttributeLearningState.GetName()]; ok {
-				var state string
-				if data.FromPayload(payload, &state) == nil && state != "" {
-					entry.State = LearningState(state)
-				}
+			if _, dup := seen[id]; dup {
+				continue
 			}
-			if !slices.ContainsFunc(entries, func(have LearningEntry) bool { return have.ID == entry.ID }) {
-				entries = append(entries, entry)
-			}
+			seen[id] = struct{}{}
+			items = append(items, item{entry: entry, recorded: recorded})
 		}
 		token = response.GetNextPageToken()
 		if len(token) == 0 {
 			break
 		}
 	}
-	if len(entries) > LearningListLimit {
-		entries = entries[:LearningListLimit]
+	if len(items) == 0 {
+		return nil, nil
 	}
-	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Recorded.After(entries[j].Recorded) })
+	if len(items) > LearningListLimit {
+		items = items[:LearningListLimit]
+	}
+	sort.SliceStable(items, func(i, j int) bool { return items[i].recorded.After(items[j].recorded) })
+	entries := make([]T, len(items))
+	for i, it := range items {
+		entries[i] = it.entry
+	}
 	return entries, nil
 }
 
-// DecideLearning decides a learning (accept, reject or retire, and the
-// curator's apply and cover) through UpdateLearningDecide, which the workflow refuses when the state does not
-// allow it. It returns the learning as it is after.
-func DecideLearning(ctx context.Context, temporalClient client.Client, id string, decision LearningDecision) (LearningEntry, error) {
+// ListLearnings reads the learnings, open and settled, newest first, at most
+// LearningListLimit. Each one's state is the search attribute's,
+// which a decision changes, and its text is the memo's.
+func ListLearnings(ctx context.Context, temporalClient client.Client) ([]LearningEntry, error) {
+	return ListLearningExecutions(ctx, temporalClient, LearningQueryAll, func(execution *workflowpb.WorkflowExecutionInfo) (LearningEntry, string, time.Time, bool) {
+		var entry LearningEntry
+		state, ok := DecodeLearningExecution(execution, &entry)
+		if !ok || entry.ID == "" {
+			return LearningEntry{}, "", time.Time{}, false
+		}
+		if state != "" {
+			entry.State = state
+		}
+		return entry, entry.ID, entry.Recorded, true
+	})
+}
+
+// DecideLearningInto decides a learning through UpdateLearningDecide and
+// decodes the updated entry into result.
+func DecideLearningInto(ctx context.Context, temporalClient client.Client, id string, decision LearningDecision, result any) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	handle, err := temporalClient.UpdateWorkflow(ctx, client.UpdateWorkflowOptions{
@@ -218,10 +270,17 @@ func DecideLearning(ctx context.Context, temporalClient client.Client, id string
 		WaitForStage: client.WorkflowUpdateStageCompleted,
 	})
 	if err != nil {
-		return LearningEntry{}, err
+		return err
 	}
+	return handle.Get(ctx, result)
+}
+
+// DecideLearning decides a learning (accept, reject or retire, and the
+// curator's apply and cover) through UpdateLearningDecide, which the workflow refuses when the state does not
+// allow it. It returns the learning as it is after.
+func DecideLearning(ctx context.Context, temporalClient client.Client, id string, decision LearningDecision) (LearningEntry, error) {
 	var entry LearningEntry
-	if err := handle.Get(ctx, &entry); err != nil {
+	if err := DecideLearningInto(ctx, temporalClient, id, decision, &entry); err != nil {
 		return LearningEntry{}, err
 	}
 	return entry, nil

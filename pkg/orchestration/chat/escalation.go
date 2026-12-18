@@ -152,23 +152,10 @@ type EscalationNotice = navi.EscalationNotice
 // EscalationSearchAttributes are the search attributes an escalation
 // workflow is started with. The state changes with the workflow.
 func EscalationSearchAttributes(request *EscalationRequest) temporal.SearchAttributes {
-	updates := []temporal.SearchAttributeUpdate{
-		AttributeKind.ValueSet(string(KindEscalation)),
-		AttributeEscalationState.ValueSet(string(EscalationOpen)),
-	}
-	if request.Chat != "" {
-		updates = append(updates, AttributeParent.ValueSet(request.Chat))
-	}
-	if request.StartedBy != nil {
-		updates = append(updates, AttributeStartedBy.ValueSet(request.StartedBy.Login))
-	}
-	if request.Issue != nil {
-		updates = append(updates, AttributeIssue.ValueSet(fmt.Sprintf("%s#%d", request.Issue.Repo, request.Issue.Number)))
-	}
-	if request.Project != "" {
-		updates = append(updates, AttributeProject.ValueSet(request.Project))
-	}
-	return temporal.NewSearchAttributes(updates...)
+	return askSearchAttributes(askMeta{
+		kind: KindEscalation, status: string(EscalationOpen), chat: request.Chat,
+		startedBy: request.StartedBy, issue: request.Issue, project: request.Project,
+	})
 }
 
 // EscalationMemo is the memo an escalation workflow is started with: what
@@ -183,29 +170,6 @@ var handoffOptions = workflow.ActivityOptions{
 	TaskQueue:           TaskQueue,
 	StartToCloseTimeout: 30 * time.Second,
 	RetryPolicy:         &temporal.RetryPolicy{InitialInterval: 2 * time.Second, BackoffCoefficient: 2, MaximumAttempts: 3},
-}
-
-// Validate refuses a request that lacks what a person needs to act on it.
-func validateEscalation(r *EscalationRequest) error {
-	for name, text := range map[string]string{"need": r.Need, "why": r.Why, "tried": r.Tried, "next": r.Next} {
-		if len(text) > EscalationFieldLimit {
-			return fmt.Errorf("%s is longer than %d bytes", name, EscalationFieldLimit)
-		}
-	}
-	if strings.TrimSpace(r.Need) == "" || strings.TrimSpace(r.Why) == "" {
-		return fmt.Errorf("an escalation says what is needed and why this chat cannot get it itself")
-	}
-	return nil
-}
-
-// oneLine is the first line of text, trimmed and cut to limit characters.
-func oneLine(text string, limit int) string {
-	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
-	runes := []rune(strings.TrimSpace(line))
-	if len(runes) > limit {
-		return strings.TrimSpace(string(runes[:limit])) + "..."
-	}
-	return string(runes)
 }
 
 // runEscalation is one escalation: a chat asked for something outside its
@@ -231,9 +195,7 @@ func runEscalation(ctx workflow.Context, state *EscalationState, handoff string,
 	if err := workflow.SetQueryHandler(ctx, QueryEscalation, func() (*EscalationState, error) { return state, nil }); err != nil {
 		return state, err
 	}
-	if state.Status == "" {
-		state.Status, state.Raised, state.Changed = EscalationOpen, navi.Timestamp(workflow.Now(ctx)), navi.Timestamp(workflow.Now(ctx))
-	}
+	initAskStatus(ctx, &state.Status, &state.Raised, &state.Changed, EscalationOpen)
 	// The escalation tells the workflow it names, or else its chat.
 	owner := state.Request.Notify
 	if owner == "" {
@@ -246,8 +208,7 @@ func runEscalation(ctx workflow.Context, state *EscalationState, handoff string,
 	}
 	// setState records the state in the search attribute, which navi lists by.
 	setState := func(ctx workflow.Context, status EscalationStatus) error {
-		state.Status, state.Changed = status, navi.Timestamp(workflow.Now(ctx))
-		return workflow.UpsertTypedSearchAttributes(ctx, AttributeEscalationState.ValueSet(string(status)))
+		return upsertAskStatus(ctx, &state.Status, &state.Changed, status)
 	}
 	// move changes the state, in the search attribute and in the chat.
 	move := func(ctx workflow.Context, status EscalationStatus, answer *EscalationAnswer) error {
@@ -392,18 +353,14 @@ func runEscalation(ctx workflow.Context, state *EscalationState, handoff string,
 	}
 	workflow.Go(ctx, func(ctx workflow.Context) {
 		selector := workflow.NewSelector(ctx)
-		selector.AddReceive(handling, func(channel workflow.ReceiveChannel, _ bool) {
-			var taken *EscalationClaim
-			channel.Receive(ctx, &taken)
+		onReceive(ctx, selector, handling, func(taken *EscalationClaim) {
 			// Only an open escalation can be taken.
 			if state.Status == EscalationOpen {
 				state.Handler = taken.GetHandler()
 				_ = move(ctx, EscalationHandling, nil)
 			}
 		})
-		selector.AddReceive(forwards, func(channel workflow.ReceiveChannel, _ bool) {
-			var given *EscalationForward
-			channel.Receive(ctx, &given)
+		onReceive(ctx, selector, forwards, func(given *EscalationForward) {
 			giveUp(ctx, given.GetNote(), given.GetReasoning())
 		})
 		cancelled := false
@@ -436,29 +393,23 @@ func runEscalation(ctx workflow.Context, state *EscalationState, handoff string,
 	}
 
 	decided := func() bool { return state.Status == EscalationResolved || state.Status == EscalationDeclined }
-	if err := workflow.Await(ctx, decided); err != nil {
+	err := awaitAsk(ctx, decided, func(closeCtx workflow.Context) error {
 		// The chat ended, and with it the question. The escalation is closed
 		// as resolved, with no answer, so that it leaves the list.
-		if state.Status != EscalationResolved {
-			closeCtx, _ := workflow.NewDisconnectedContext(ctx)
-			state.Withdrawn = true
-			if err := setState(closeCtx, EscalationResolved); err != nil {
-				return state, err
-			}
+		if state.Status == EscalationResolved {
+			return nil
 		}
-		return state, nil
-	}
-	// A resolution or a refusal of the handler waits for a person's review.
-	if reviewable(state.Decision) && !reviewed(state) {
-		if _, err := workflow.AwaitWithTimeout(ctx, reviewWindow, func() bool { return reviewed(state) }); err != nil {
-			return state, nil
+		state.Withdrawn = true
+		return setState(closeCtx, EscalationResolved)
+	}, func(ctx workflow.Context) error {
+		// A resolution or a refusal of the handler waits for a person's review.
+		if reviewable(state.Decision) && !reviewed(state) {
+			_, err := workflow.AwaitWithTimeout(ctx, reviewWindow, func() bool { return reviewed(state) })
+			return err
 		}
-	}
-	// The answer reaches the chat before the workflow ends.
-	if err := workflow.Await(ctx, func() bool { return workflow.AllHandlersFinished(ctx) }); err != nil {
-		return state, err
-	}
-	return state, nil
+		return nil
+	})
+	return state, err
 }
 
 // Reviewed says a person reviewed the handler's decision.
@@ -502,33 +453,17 @@ func overrideMessage(ref *EscalationRef, answer *EscalationAnswer) *Message {
 
 // openEscalations counts the escalations of the chat that wait.
 func openEscalations(state *State) int {
-	count := 0
-	for _, ref := range state.Escalations {
-		if navi.EscalationWaiting(ref.Status) {
-			count++
-		}
-	}
-	return count
-}
-
-// openAsks counts what the chat waits on: the escalations that wait, and the
-// requests to other projects that do.
-func openAsks(state *State) int { return openEscalations(state) + openRequests(state) }
-
-// idleStatus is what a chat with no turn to run is: idle, or escalated while
-// it waits for an answer.
-func idleStatus(state *State) Status {
-	if openAsks(state) > 0 {
-		return StatusEscalated
-	}
-	return StatusIdle
+	return countBy(state.Escalations, func(ref *EscalationRef) bool { return navi.EscalationWaiting(ref.Status) })
 }
 
 // takeEscalation applies what an escalation told the chat. The answer comes
 // as a message, which the chat takes like any other. It returns the message
 // to queue, if any.
 func takeEscalation(state *State, notice *EscalationNotice) (*Message, bool) {
-	for index, ref := range state.Escalations {
+	if notice == nil {
+		return nil, false
+	}
+	for _, ref := range state.Escalations {
 		if ref.Id != notice.Id {
 			continue
 		}
@@ -538,25 +473,23 @@ func takeEscalation(state *State, notice *EscalationNotice) (*Message, bool) {
 			if ref.Overridden || navi.EscalationWaiting(ref.Status) || notice.Answer == nil {
 				return nil, false
 			}
-			state.Escalations[index].Overridden = true
-			return overrideMessage(state.Escalations[index], notice.Answer), true
+			ref.Overridden = true
+			return overrideMessage(ref, notice.Answer), true
 		}
 		if !navi.EscalationWaiting(ref.Status) {
 			// A signal that came again.
 			return nil, false
 		}
-		state.Escalations[index].Status = notice.Status
-		if state.Status == StatusIdle || state.Status == StatusEscalated {
-			state.Status = idleStatus(state)
-		}
+		ref.Status = notice.Status
+		refreshIdleStatus(state)
 		if notice.Answer == nil {
 			return nil, false
 		}
 		switch notice.Status {
 		case EscalationResolved:
-			return answerMessage(state.Escalations[index], notice.Answer), true
+			return answerMessage(ref, notice.Answer), true
 		case EscalationDeclined:
-			return declinedMessage(state.Escalations[index], notice.Answer), true
+			return declinedMessage(ref, notice.Answer), true
 		}
 		return nil, false
 	}

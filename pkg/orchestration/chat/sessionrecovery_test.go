@@ -10,7 +10,6 @@ import (
 
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
-	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/gfx-labs/protocol7/pkg/domain"
@@ -188,14 +187,7 @@ func TestASessionLostTwiceInOneTurnIsReopenedOnce(t *testing.T) {
 // recovery is behind a version marker, so this history replays without one, and
 // a recovery that was not gated would issue commands the history lacks.
 func TestAHistoryFromBeforeSessionRecoveryReplays(t *testing.T) {
-	replayer, err := worker.NewWorkflowReplayerWithOptions(worker.WorkflowReplayerOptions{DataConverter: p7.DataConverter()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	replayer.RegisterWorkflowWithOptions(chat.NewWorkflow(chat.Options{}), workflow.RegisterOptions{Name: chat.WorkflowName})
-	if err := replayer.ReplayWorkflowHistoryFromJSONFile(replayLogger{}, "testdata/chat-before-session-recovery.json"); err != nil {
-		t.Error(err)
-	}
+	replayHistory(t, "chat-before-session-recovery.json")
 }
 
 // With no SessionLost, or when it says nothing, the session is still opened
@@ -343,14 +335,7 @@ func TestALostSessionIsRecoveredInARunThatLostOneBeforeTheRecovery(t *testing.T)
 // on a Temporal server with the two builds in turn. It replays with the
 // commands it recorded.
 func TestAHistoryOfALossBeforeAndALossAfterTheRecoveryReplays(t *testing.T) {
-	replayer, err := worker.NewWorkflowReplayerWithOptions(worker.WorkflowReplayerOptions{DataConverter: p7.DataConverter()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	replayer.RegisterWorkflowWithOptions(chat.NewWorkflow(chat.Options{
+	replayHistory(t, "chat-session-recovery-after-an-earlier-loss.json", chat.Options{
 		SessionLost: func(workflow.Context, *chat.Chat, *chat.SessionLoss) string { return "a note" },
-	}), workflow.RegisterOptions{Name: chat.WorkflowName})
-	if err := replayer.ReplayWorkflowHistoryFromJSONFile(replayLogger{}, "testdata/chat-session-recovery-after-an-earlier-loss.json"); err != nil {
-		t.Error(err)
-	}
+	})
 }

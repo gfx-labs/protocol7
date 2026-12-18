@@ -47,6 +47,7 @@ package learning
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -80,41 +81,30 @@ const (
 )
 
 // State is where an entry is in its life.
-type State string
+type State = navi.LearningState
 
 const (
 	// Open is an entry that is recorded and not settled. An app's chats
 	// read it, and the curator settles it.
-	Open State = "open"
+	Open = navi.LearningOpen
 	// Proposed is what an open entry was called when a person or the handler
 	// had to accept it. The entries that were recorded then are still in the
 	// log under it, and it means Open.
-	Proposed State = "proposed"
+	Proposed = navi.LearningProposed
 	// Applied is an entry that the curator turned into a change. Its PR is
 	// the link. An app's chats read it, and the workflow runs on.
-	Applied State = "applied"
+	Applied = navi.LearningApplied
 	// Covered is an entry that a line of the code or the docs says already.
 	// Its Note says which. It ends.
-	Covered State = "covered"
+	Covered = navi.LearningCovered
 	// Accepted is an entry that the handler or a person accepted, before the
 	// curator. An app's chats read it.
-	Accepted State = "accepted"
+	Accepted = navi.LearningAccepted
 	// Rejected and Retired are the ends: the workflow completes. A
 	// rejection carries its reason in Note.
-	Rejected State = "rejected"
-	Retired  State = "retired"
+	Rejected = navi.LearningRejected
+	Retired  = navi.LearningRetired
 )
-
-// IsOpen says whether the state is an unsettled one: Open, or Proposed from
-// before the curator.
-func (s State) IsOpen() bool { return s == Open || s == Proposed }
-
-// Readable says whether an app's chats read an entry in this state: the open
-// ones, the applied ones and the accepted ones from before the curator.
-func (s State) Readable() bool { return s.IsOpen() || s == Applied || s == Accepted }
-
-// Ended says whether the entry's workflow completes in this state.
-func (s State) Ended() bool { return s == Covered || s == Rejected || s == Retired }
 
 // Actions of a Decision.
 const (
@@ -142,34 +132,23 @@ var (
 )
 
 // ScopeKind says how far an entry reaches.
-type ScopeKind string
+type ScopeKind = navi.LearningScopeKind
 
 const (
 	// ScopeProject holds for every repository of the project.
-	ScopeProject ScopeKind = "project"
+	ScopeProject = navi.LearningScopeProject
 	// ScopeRepository holds for the repositories it names.
-	ScopeRepository ScopeKind = "repository"
+	ScopeRepository = navi.LearningScopeRepository
 	// ScopeArea holds for an area of the work, such as "kubernetes" or
 	// "ci", in the repositories it names, or in any.
-	ScopeArea ScopeKind = "area"
+	ScopeArea = navi.LearningScopeArea
 )
 
 // Scope says where an entry applies.
-type Scope struct {
-	Kind ScopeKind `json:"kind"`
-	// Repos are owner/name, lower case. Required for a repository scope.
-	Repos []string `json:"repos,omitempty"`
-	// Area is required for an area scope.
-	Area string `json:"area,omitempty"`
-}
+type Scope = navi.LearningScope
 
 // Source says where an entry came from.
-type Source struct {
-	// Escalation is the ID of the escalation it was learned from, and Chat
-	// the chat that recorded it. Either may be empty.
-	Escalation string `json:"escalation,omitempty"`
-	Chat       string `json:"chat,omitempty"`
-}
+type Source = navi.LearningSource
 
 // Entry is one learning.
 type Entry struct {
@@ -209,10 +188,9 @@ type Entry struct {
 type Decision = navi.LearningDecision
 
 // WorkflowID is the workflow ID of an entry.
-func WorkflowID(id string) string { return WorkflowPrefix + id }
+func WorkflowID(id string) string { return navi.LearningWorkflowID(id) }
 
 var (
-	idPattern   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 	repoPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$`)
 	refPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
 )
@@ -258,7 +236,7 @@ func (e *Entry) Normalize() {
 	repos := make([]string, 0, len(e.Scope.Repos))
 	for _, repo := range e.Scope.Repos {
 		repo = strings.ToLower(strings.TrimSpace(repo))
-		if repo != "" && !contains(repos, repo) {
+		if repo != "" && !slices.Contains(repos, repo) {
 			repos = append(repos, repo)
 		}
 	}
@@ -267,7 +245,7 @@ func (e *Entry) Normalize() {
 
 // Validate says whether the entry may be recorded. Call Normalize first.
 func (e Entry) Validate() error {
-	if !idPattern.MatchString(e.ID) {
+	if !ValidID(e.ID) {
 		return fmt.Errorf("the entry's ID %q is not valid", e.ID)
 	}
 	if e.Title == "" || e.Problem == "" || e.Cause == "" || e.Fix == "" {
@@ -322,17 +300,8 @@ func (e Entry) Validate() error {
 	return nil
 }
 
-func contains(list []string, item string) bool {
-	for _, have := range list {
-		if have == item {
-			return true
-		}
-	}
-	return false
-}
-
 // ValidID says whether id can be an entry's ID.
-func ValidID(id string) bool { return idPattern.MatchString(id) }
+func ValidID(id string) bool { return navi.ValidLearningID(id) }
 
 // Decide says the state an entry moves to when the action is taken on it, or
 // why it may not be: only an open entry is accepted, rejected, applied or

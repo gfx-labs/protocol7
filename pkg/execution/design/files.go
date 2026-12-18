@@ -16,7 +16,7 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
-	"github.com/gfx-labs/protocol7/pkg/p7"
+	"github.com/gfx-labs/protocol7/pkg/execution/artifact"
 )
 
 // FilesConfig configures the file server.
@@ -123,17 +123,12 @@ const maxFileSize = 32 << 20
 
 // workspace opens the session's workspace and checks the path in it.
 func (f *Files) workspace(w http.ResponseWriter, r *http.Request) (*os.Root, string, bool) {
-	dir, err := p7.HostWorkspace(f.config.StateDir, r.PathValue("session"))
-	if err != nil {
-		http.Error(w, "no such session", http.StatusNotFound)
-		return nil, "", false
-	}
 	name, err := PagePath(r.PathValue("path"))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return nil, "", false
 	}
-	root, err := os.OpenRoot(dir)
+	root, _, err := artifact.OpenWorkspace(f.config.StateDir, r.PathValue("session"))
 	if err != nil {
 		http.Error(w, "no such session", http.StatusNotFound)
 		return nil, "", false

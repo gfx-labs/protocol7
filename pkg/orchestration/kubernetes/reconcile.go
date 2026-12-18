@@ -254,7 +254,7 @@ func (r *Reconciler) Reconcile(ctx context.Context) error {
 // unowned returns why a pod should be deleted, or "" when it should stay.
 func (r *Reconciler) unowned(ctx context.Context, pod *podObject, session string) (string, error) {
 	if owner := pod.Metadata.Annotations[AnnotationOwner]; owner != "" {
-		running, err := r.ownerRunning(ctx, owner)
+		running, err := workflowRunning(ctx, r.temporal, owner)
 		if err != nil {
 			return "", err
 		}
@@ -284,11 +284,6 @@ func (r *Reconciler) unowned(ctx context.Context, pod *podObject, session string
 		return ReasonSessionClose, nil
 	}
 	return "", nil
-}
-
-// ownerRunning says whether the latest run of a workflow is running.
-func (r *Reconciler) ownerRunning(ctx context.Context, workflowID string) (bool, error) {
-	return workflowRunning(ctx, r.temporal, workflowID)
 }
 
 // workflowRunning says whether the latest run of a workflow is running.

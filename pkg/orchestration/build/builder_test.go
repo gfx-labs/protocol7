@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
@@ -94,14 +93,6 @@ func newHarness() *harness {
 	return &harness{registry: registry, solver: &fakeSolver{registry: registry}}
 }
 
-type envRegistrar struct {
-	env *testsuite.TestWorkflowEnvironment
-}
-
-func (r envRegistrar) RegisterActivity(name string, function any) {
-	r.env.RegisterActivityWithOptions(function, activity.RegisterOptions{Name: name})
-}
-
 // prMaker is the caller: it requests a build of its branch head and reports
 // the error type it sees.
 func prMaker(ctx workflow.Context, request build.Request) (build.Result, error) {
@@ -129,7 +120,7 @@ func (h *harness) run(t *testing.T, request build.Request) (build.Result, error)
 	}
 	env.RegisterWorkflow(prMaker)
 	env.RegisterWorkflowWithOptions(builder.Workflow, workflow.RegisterOptions{Name: build.WorkflowName})
-	activities.RegisterOn(envRegistrar{env})
+	activities.RegisterOn(env)
 	env.ExecuteWorkflow(prMaker, request)
 	if !env.IsWorkflowCompleted() {
 		t.Fatal("caller did not complete")

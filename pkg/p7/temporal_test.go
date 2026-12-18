@@ -2,16 +2,8 @@ package p7_test
 
 import (
 	"context"
-	"crypto"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
-	"math/big"
 	"net"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sync"
@@ -31,6 +23,7 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/peer"
 
+	"github.com/gfx-labs/protocol7/pkg/internal/spiffetls/spiffetest"
 	"github.com/gfx-labs/protocol7/pkg/p7"
 )
 
@@ -39,13 +32,13 @@ import (
 // client's SVID comes from a Workload API on a unix socket.
 func TestTemporalClientSPIFFE(t *testing.T) {
 	trustDomain := spiffeid.RequireTrustDomainFromString("example.org")
-	authority := newTestAuthority(t, trustDomain)
+	authority := spiffetest.New(t, trustDomain)
 	clientID := spiffeid.RequireFromPath(trustDomain, "/p7")
 	frontendID := spiffeid.RequireFromPath(trustDomain, "/temporal/frontend")
-	workloadAPI := startWorkloadAPI(t, authority.issue(t, clientID), authority.bundle)
+	workloadAPI := startWorkloadAPI(t, authority.Issue(t, clientID), authority.Bundle)
 
 	t.Run("accepts the named server and presents the workload's SVID", func(t *testing.T) {
-		frontend := startTLSFrontend(t, authority.issue(t, frontendID), authority.bundle)
+		frontend := startTLSFrontend(t, authority.Issue(t, frontendID), authority.Bundle)
 		temporalClient, closeClient, err := p7.NewTemporalClient(
 			client.Options{HostPort: frontend.address},
 			p7.TemporalSPIFFE{Socket: workloadAPI.address, ServerID: frontendID.String()},
@@ -77,7 +70,7 @@ func TestTemporalClientSPIFFE(t *testing.T) {
 	})
 
 	t.Run("refuses a server with another SPIFFE ID", func(t *testing.T) {
-		frontend := startTLSFrontend(t, authority.issue(t, spiffeid.RequireFromPath(trustDomain, "/other")), authority.bundle)
+		frontend := startTLSFrontend(t, authority.Issue(t, spiffeid.RequireFromPath(trustDomain, "/other")), authority.Bundle)
 		temporalClient, closeClient, err := p7.NewTemporalClient(
 			client.Options{HostPort: frontend.address},
 			p7.TemporalSPIFFE{Socket: workloadAPI.address, ServerID: frontendID.String()},
@@ -95,72 +88,6 @@ func TestTemporalClientSPIFFE(t *testing.T) {
 			t.Errorf("a call reached the server from %s", peerID)
 		}
 	})
-}
-
-type testAuthority struct {
-	certificate *x509.Certificate
-	key         crypto.Signer
-	bundle      *x509bundle.Bundle
-}
-
-func newTestAuthority(t *testing.T, trustDomain spiffeid.TrustDomain) *testAuthority {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	template := &x509.Certificate{
-		SerialNumber:          big.NewInt(1),
-		Subject:               pkix.Name{CommonName: "test CA"},
-		URIs:                  []*url.URL{trustDomain.ID().URL()},
-		NotBefore:             time.Now().Add(-time.Minute),
-		NotAfter:              time.Now().Add(time.Hour),
-		IsCA:                  true,
-		BasicConstraintsValid: true,
-		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
-	}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	certificate, err := x509.ParseCertificate(der)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &testAuthority{certificate: certificate, key: key, bundle: x509bundle.FromX509Authorities(trustDomain, []*x509.Certificate{certificate})}
-}
-
-func (a *testAuthority) issue(t *testing.T, id spiffeid.ID) *x509svid.SVID {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	serial, err := rand.Int(rand.Reader, big.NewInt(1<<62))
-	if err != nil {
-		t.Fatal(err)
-	}
-	template := &x509.Certificate{
-		SerialNumber: serial,
-		URIs:         []*url.URL{id.URL()},
-		NotBefore:    time.Now().Add(-time.Minute),
-		NotAfter:     time.Now().Add(time.Hour),
-		KeyUsage:     x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
-	}
-	der, err := x509.CreateCertificate(rand.Reader, template, a.certificate, key.Public(), a.key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	svid, err := x509svid.ParseRaw(der, keyDER)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return svid
 }
 
 // testWorkloadAPI serves one SVID and its bundle over FetchX509SVID.

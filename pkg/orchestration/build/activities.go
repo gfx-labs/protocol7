@@ -16,6 +16,7 @@ import (
 
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
+	"go.temporal.io/sdk/worker"
 )
 
 // Source reads a repository at a commit through PDP. The builder's
@@ -79,16 +80,14 @@ type Activities struct {
 }
 
 // Register is what a worker offers to register activities by name.
-type Register interface {
-	RegisterActivity(name string, function any)
-}
+type Register = worker.ActivityRegistry
 
 // RegisterOn registers the activities under the contract's names.
-func (a *Activities) RegisterOn(worker Register) {
-	worker.RegisterActivity(ActivityResolveInputs, a.ResolveInputs)
-	worker.RegisterActivity(ActivityFindByInputs, a.FindByInputs)
-	worker.RegisterActivity(ActivityTag, a.Tag)
-	worker.RegisterActivity(ActivitySolve, a.Solve)
+func (a *Activities) RegisterOn(w Register) {
+	w.RegisterActivityWithOptions(a.ResolveInputs, activity.RegisterOptions{Name: ActivityResolveInputs})
+	w.RegisterActivityWithOptions(a.FindByInputs, activity.RegisterOptions{Name: ActivityFindByInputs})
+	w.RegisterActivityWithOptions(a.Tag, activity.RegisterOptions{Name: ActivityTag})
+	w.RegisterActivityWithOptions(a.Solve, activity.RegisterOptions{Name: ActivitySolve})
 }
 
 func (a *Activities) allowed(repository, pkg string) error {
@@ -108,17 +107,31 @@ func (a *Activities) allowed(repository, pkg string) error {
 	return temporal.NewNonRetryableApplicationError(err.Error(), ErrorNotAllowed, err)
 }
 
+func cleanInputs(inputs []string) []string {
+	cleaned := make([]string, len(inputs))
+	for i, input := range inputs {
+		cleaned[i] = strings.Trim(path.Clean(input), "/")
+	}
+	return cleaned
+}
+
+func matchesAnyInput(file string, cleanedInputs []string) bool {
+	for _, input := range cleanedInputs {
+		if file == input || strings.HasPrefix(file, input+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // InputsKey is the SHA-256 of the sorted (path, object ID) pairs of the tree
 // entries under the input paths.
 func InputsKey(tree map[string]string, inputs []string) string {
+	cleaned := cleanInputs(inputs)
 	var lines []string
 	for file, object := range tree {
-		for _, input := range inputs {
-			input = strings.Trim(path.Clean(input), "/")
-			if file == input || strings.HasPrefix(file, input+"/") {
-				lines = append(lines, file+"\x00"+object)
-				break
-			}
+		if matchesAnyInput(file, cleaned) {
+			lines = append(lines, file+"\x00"+object)
 		}
 	}
 	sort.Strings(lines)

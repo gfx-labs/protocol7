@@ -91,18 +91,12 @@ func run(ctx workflow.Context, state State) (*Report, error) {
 	// takeNotice applies what an escalation told the chat. A person's answer
 	// is a message like any other, and the turn it starts continues the chat.
 	takeNotice := func(notice *EscalationNotice) {
-		if notice == nil {
-			return
-		}
 		if message, ok := takeEscalation(&state, notice); ok {
 			addMessage(message)
 		}
 	}
 	// takeRequest applies what a request to another project told the chat.
 	takeRequest := func(notice *ProjectRequestNotice) {
-		if notice == nil {
-			return
-		}
 		if message, ok := takeProjectRequest(&state, notice); ok {
 			addMessage(message)
 		}
@@ -142,41 +136,13 @@ func run(ctx workflow.Context, state State) (*Report, error) {
 	// turn runs, so the state always shows what waits.
 	workflow.Go(ctx, func(ctx workflow.Context) {
 		selector := workflow.NewSelector(ctx)
-		selector.AddReceive(messages, func(channel workflow.ReceiveChannel, _ bool) {
-			var message *Message
-			channel.Receive(ctx, &message)
-			addMessage(message)
-		})
-		selector.AddReceive(stops, func(channel workflow.ReceiveChannel, _ bool) {
-			var action *Action
-			channel.Receive(ctx, &action)
-			stopTurn(ctx, action)
-		})
-		selector.AddReceive(dequeues, func(channel workflow.ReceiveChannel, _ bool) {
-			var request *Dequeue
-			channel.Receive(ctx, &request)
-			dequeue(request)
-		})
-		selector.AddReceive(children, func(channel workflow.ReceiveChannel, _ bool) {
-			var result *Report
-			channel.Receive(ctx, &result)
-			takeChildReport(ctx, &state, result)
-		})
-		selector.AddReceive(escalations, func(channel workflow.ReceiveChannel, _ bool) {
-			var notice *EscalationNotice
-			channel.Receive(ctx, &notice)
-			takeNotice(notice)
-		})
-		selector.AddReceive(requests, func(channel workflow.ReceiveChannel, _ bool) {
-			var notice *ProjectRequestNotice
-			channel.Receive(ctx, &notice)
-			takeRequest(notice)
-		})
-		selector.AddReceive(closes, func(channel workflow.ReceiveChannel, _ bool) {
-			var action *Action
-			channel.Receive(ctx, &action)
-			closeChat(action)
-		})
+		onReceive(ctx, selector, messages, addMessage)
+		onReceive(ctx, selector, stops, func(action *Action) { stopTurn(ctx, action) })
+		onReceive(ctx, selector, dequeues, dequeue)
+		onReceive(ctx, selector, children, func(result *Report) { takeChildReport(ctx, &state, result) })
+		onReceive(ctx, selector, escalations, takeNotice)
+		onReceive(ctx, selector, requests, takeRequest)
+		onReceive(ctx, selector, closes, closeChat)
 		cancelled := false
 		selector.AddReceive(ctx.Done(), func(workflow.ReceiveChannel, bool) { cancelled = true })
 		for !cancelled {
@@ -211,50 +177,12 @@ func run(ctx workflow.Context, state State) (*Report, error) {
 			}
 			// Take what the server already delivered, so no signal is lost
 			// between this run and the next.
-			// Each value is decoded into a fresh variable: a payload with a
-			// field left out would otherwise keep the previous value.
-			for {
-				var action *Action
-				if !stops.ReceiveAsync(&action) {
-					break
-				}
-				stopTurn(ctx, action)
-			}
-			for {
-				var request *Dequeue
-				if !dequeues.ReceiveAsync(&request) {
-					break
-				}
-				dequeue(request)
-			}
-			for {
-				var message *Message
-				if !messages.ReceiveAsync(&message) {
-					break
-				}
-				addMessage(message)
-			}
-			for {
-				var notice *EscalationNotice
-				if !escalations.ReceiveAsync(&notice) {
-					break
-				}
-				takeNotice(notice)
-			}
-			for {
-				var notice *ProjectRequestNotice
-				if !requests.ReceiveAsync(&notice) {
-					break
-				}
-				takeRequest(notice)
-			}
-			for {
-				var action *Action
-				if !closes.ReceiveAsync(&action) {
-					break
-				}
-				closeChat(action)
-			}
+			drain(stops, func(action *Action) { stopTurn(ctx, action) })
+			drain(dequeues, dequeue)
+			drain(messages, addMessage)
+			drain(escalations, takeNotice)
+			drain(requests, takeRequest)
+			drain(closes, closeChat)
 			if !state.Closing {
 				// Auto-upgrade when a newer build is the target, so that the
 				// next run is on it and this build can drain.
@@ -365,8 +293,7 @@ func run(ctx workflow.Context, state State) (*Report, error) {
 	// session is closed all the same.
 	closeCtx, _ := workflow.NewDisconnectedContext(ctx)
 	closeChildren(closeCtx, &state)
-	withdrawEscalations(closeCtx, &state)
-	withdrawRequests(closeCtx, &state)
+	withdrawAsks(closeCtx, &state)
 	// Even a ready timed await consumes command IDs, so historical roots must skip it.
 	if state.Request.Parent != "" || len(state.Children) > 0 {
 		if workflow.GetVersion(closeCtx, versionSubchatClose, workflow.DefaultVersion, 1) >= 1 {
@@ -391,6 +318,28 @@ func run(ctx workflow.Context, state State) (*Report, error) {
 	state.Result.Ended = true
 	state.Result.Idle = true
 	return state.Result, ctx.Err()
+}
+
+// drain reads every buffered value from ch into a fresh variable (so a payload
+// with a field left out never keeps the previous value) and passes each to fn.
+func drain[T any](ch workflow.ReceiveChannel, fn func(T)) {
+	for {
+		var value T
+		if !ch.ReceiveAsync(&value) {
+			return
+		}
+		fn(value)
+	}
+}
+
+// onReceive adds a typed receive handler to selector, decoding each value into
+// a fresh variable.
+func onReceive[T any](ctx workflow.Context, selector workflow.Selector, ch workflow.ReceiveChannel, fn func(T)) {
+	selector.AddReceive(ch, func(channel workflow.ReceiveChannel, _ bool) {
+		var value T
+		channel.Receive(ctx, &value)
+		fn(value)
+	})
 }
 
 // turnPrompt is the prompt of the turn that answers message: its text, and a

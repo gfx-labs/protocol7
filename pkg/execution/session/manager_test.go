@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +18,7 @@ import (
 	"github.com/gfx-labs/protocol7/pkg/execution/acpshim"
 	"github.com/gfx-labs/protocol7/pkg/execution/journal"
 	"github.com/gfx-labs/protocol7/pkg/execution/session"
+	"github.com/gfx-labs/protocol7/pkg/internal/acptest"
 )
 
 // agentLogEnv, when set, makes this test binary an ACP agent that writes
@@ -33,9 +33,7 @@ func TestMain(m *testing.M) {
 		os.Exit(3)
 	}
 	if log := os.Getenv(agentLogEnv); log != "" {
-		agent := &scriptedAgent{log: log}
-		agent.connection = acp.NewAgentSideConnection(agent, os.Stdout, os.Stdin, slog.New(slog.DiscardHandler))
-		_ = agent.connection.Serve(context.Background())
+		acptest.ServeStdio(&scriptedAgent{log: log})
 		os.Exit(0)
 	}
 	if len(os.Args) > 1 && os.Args[1] == "start" {
@@ -47,10 +45,10 @@ func TestMain(m *testing.M) {
 // scriptedAgent answers a prompt with "echo: " and its text. The prompt
 // "slow" runs until it is cancelled. It can load any conversation.
 type scriptedAgent struct {
-	connection *acp.AgentSideConnection
-	log        string
-	mu         sync.Mutex
-	cancelled  chan struct{}
+	acptest.Stub
+	log       string
+	mu        sync.Mutex
+	cancelled chan struct{}
 }
 
 func (a *scriptedAgent) record(line string) {
@@ -64,21 +62,14 @@ func (a *scriptedAgent) record(line string) {
 	}
 }
 
-func (a *scriptedAgent) Initialize(context.Context, acp.InitializeRequest) (acp.InitializeResponse, error) {
-	return acp.InitializeResponse{
-		ProtocolVersion:   acp.ProtocolVersionNumber,
-		AgentCapabilities: acp.AgentCapabilities{LoadSession: true},
-	}, nil
-}
-
-func (a *scriptedAgent) NewSession(context.Context, acp.NewSessionRequest) (acp.NewSessionResponse, error) {
+func (a *scriptedAgent) NewSession(ctx context.Context, request acp.NewSessionRequest) (acp.NewSessionResponse, error) {
 	a.record("new")
-	return acp.NewSessionResponse{SessionId: "conversation"}, nil
+	return a.Stub.NewSession(ctx, request)
 }
 
-func (a *scriptedAgent) LoadSession(context.Context, acp.LoadSessionRequest) (acp.LoadSessionResponse, error) {
+func (a *scriptedAgent) LoadSession(ctx context.Context, request acp.LoadSessionRequest) (acp.LoadSessionResponse, error) {
 	a.record("load")
-	return acp.LoadSessionResponse{}, nil
+	return a.Stub.LoadSession(ctx, request)
 }
 
 func (a *scriptedAgent) Prompt(ctx context.Context, request acp.PromptRequest) (acp.PromptResponse, error) {
@@ -107,15 +98,16 @@ func (a *scriptedAgent) Prompt(ctx context.Context, request acp.PromptRequest) (
 		})
 	}
 	if command, ok := strings.CutPrefix(text, "ask "); ok {
-		return a.askPermission(ctx, request.SessionId, command)
+		selected, err := a.AskPermission(ctx, request.SessionId, command, strings.HasPrefix(command, "allow-only"))
+		if err != nil {
+			return acp.PromptResponse{}, err
+		}
+		if selected == "" {
+			return a.Reply(ctx, request.SessionId, "permission cancelled")
+		}
+		return a.Reply(ctx, request.SessionId, "permission "+selected)
 	}
-	err := a.connection.SessionUpdate(ctx, acp.SessionNotification{
-		SessionId: request.SessionId,
-		Update: acp.SessionUpdate{AgentMessageChunk: &acp.SessionUpdateAgentMessageChunk{
-			Content: acp.ContentBlock{Text: &acp.ContentBlockText{Type: "text", Text: "echo: " + text}},
-		}},
-	})
-	return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, err
+	return a.Reply(ctx, request.SessionId, "echo: "+text)
 }
 
 func (a *scriptedAgent) Cancel(context.Context, acp.CancelNotification) error {
@@ -126,40 +118,6 @@ func (a *scriptedAgent) Cancel(context.Context, acp.CancelNotification) error {
 		a.cancelled = nil
 	}
 	return nil
-}
-
-var errUnused = errors.New("the scripted agent does not implement this")
-
-func (a *scriptedAgent) Authenticate(context.Context, acp.AuthenticateRequest) (acp.AuthenticateResponse, error) {
-	return acp.AuthenticateResponse{}, errUnused
-}
-
-func (a *scriptedAgent) Logout(context.Context, acp.LogoutRequest) (acp.LogoutResponse, error) {
-	return acp.LogoutResponse{}, errUnused
-}
-
-func (a *scriptedAgent) CloseSession(context.Context, acp.CloseSessionRequest) (acp.CloseSessionResponse, error) {
-	return acp.CloseSessionResponse{}, errUnused
-}
-
-func (a *scriptedAgent) DeleteSession(context.Context, acp.DeleteSessionRequest) (acp.DeleteSessionResponse, error) {
-	return acp.DeleteSessionResponse{}, errUnused
-}
-
-func (a *scriptedAgent) ListSessions(context.Context, acp.ListSessionsRequest) (acp.ListSessionsResponse, error) {
-	return acp.ListSessionsResponse{}, errUnused
-}
-
-func (a *scriptedAgent) ResumeSession(context.Context, acp.ResumeSessionRequest) (acp.ResumeSessionResponse, error) {
-	return acp.ResumeSessionResponse{}, errUnused
-}
-
-func (a *scriptedAgent) SetSessionConfigOption(context.Context, acp.SetSessionConfigOptionRequest) (acp.SetSessionConfigOptionResponse, error) {
-	return acp.SetSessionConfigOptionResponse{}, errUnused
-}
-
-func (a *scriptedAgent) SetSessionMode(context.Context, acp.SetSessionModeRequest) (acp.SetSessionModeResponse, error) {
-	return acp.SetSessionModeResponse{}, errUnused
 }
 
 // fixture is a manager with one open session, "s1", whose harness is the
@@ -175,6 +133,13 @@ func open(t *testing.T) *fixture { return openWith(t, nil) }
 
 // openWith is open with changes to the manager's configuration.
 func openWith(t *testing.T, change func(*session.Config)) *fixture {
+	t.Helper()
+	return openSession(t, domain.SessionRequest{}, change)
+}
+
+// openSession opens session "s1" (or request.ID) with the given session
+// request and manager configuration changes.
+func openSession(t *testing.T, request domain.SessionRequest, change func(*session.Config)) *fixture {
 	t.Helper()
 	binary, err := os.Executable()
 	if err != nil {
@@ -198,14 +163,17 @@ func openWith(t *testing.T, change func(*session.Config)) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if request.ID == "" {
+		request.ID = "s1"
+	}
 	t.Cleanup(func() {
 		// The shim is a detached process. It must not outlive the test.
-		if err := f.manager.Close(context.Background(), domain.CloseRequest{Session: "s1"}); err != nil {
+		if err := f.manager.Close(context.Background(), domain.CloseRequest{Session: request.ID}); err != nil {
 			t.Errorf("close: %v", err)
 		}
 		_ = os.RemoveAll(root)
 	})
-	if _, err := f.manager.Open(t.Context(), domain.SessionRequest{ID: "s1"}); err != nil {
+	if _, err := f.manager.Open(t.Context(), request); err != nil {
 		t.Fatal(err)
 	}
 	return f
@@ -395,34 +363,6 @@ func TestAShimStoppedDuringATurnInterruptsItAndTheNextTurnLoadsTheConversation(t
 	if asked, want := f.asked(), []string{"new", "prompt slow", "load", "prompt hello"}; !slices.Equal(asked, want) {
 		t.Errorf("the agent was asked %q, want %q", asked, want)
 	}
-}
-
-// askPermission asks the client to allow command, with the options an agent
-// offers: both an allow and a reject option, or only an allow option for a
-// command that starts with "allow-only". It answers with what was chosen.
-func (a *scriptedAgent) askPermission(ctx context.Context, id acp.SessionId, command string) (acp.PromptResponse, error) {
-	options := []acp.PermissionOption{{OptionId: "allow", Name: "Allow", Kind: acp.PermissionOptionKindAllowOnce}}
-	if !strings.HasPrefix(command, "allow-only") {
-		options = append(options, acp.PermissionOption{OptionId: "reject", Name: "Reject", Kind: acp.PermissionOptionKindRejectOnce})
-	}
-	title := command
-	response, err := a.connection.RequestPermission(ctx, acp.RequestPermissionRequest{
-		SessionId: id, Options: options, ToolCall: acp.ToolCallUpdate{ToolCallId: "call-1", Title: &title},
-	})
-	if err != nil {
-		return acp.PromptResponse{}, err
-	}
-	answer := "permission cancelled"
-	if response.Outcome.Selected != nil {
-		answer = "permission " + string(response.Outcome.Selected.OptionId)
-	}
-	err = a.connection.SessionUpdate(ctx, acp.SessionNotification{
-		SessionId: id,
-		Update: acp.SessionUpdate{AgentMessageChunk: &acp.SessionUpdateAgentMessageChunk{
-			Content: acp.ContentBlock{Text: &acp.ContentBlockText{Type: "text", Text: answer}},
-		}},
-	})
-	return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, err
 }
 
 // State tells a session that was never opened, one that is open and one that

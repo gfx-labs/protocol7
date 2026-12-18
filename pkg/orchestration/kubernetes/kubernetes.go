@@ -10,18 +10,13 @@
 package kubernetes
 
 import (
-	"bytes"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
 	"go.temporal.io/sdk/activity"
@@ -32,6 +27,7 @@ import (
 
 	"github.com/gfx-labs/protocol7/pkg/domain"
 	"github.com/gfx-labs/protocol7/pkg/execution/snapshot"
+	"github.com/gfx-labs/protocol7/pkg/internal/kubehttp"
 )
 
 // Labels and annotations every session pod carries.
@@ -102,14 +98,10 @@ type Config struct {
 	Identity string
 }
 
-const (
-	serviceAccountDir = "/var/run/secrets/kubernetes.io/serviceaccount"
-)
-
 // Pods creates and deletes session pods.
 type Pods struct {
 	config    Config
-	http      *http.Client
+	api       *kubehttp.Client
 	logger    *slog.Logger
 	snapshots *snapshot.Store
 	identity  string
@@ -121,38 +113,18 @@ func New(config Config, logger *slog.Logger) (*Pods, error) {
 	if config.Namespace == "" || config.TemplateFile == "" || config.SessionContainer == "" {
 		return nil, errors.New("kubernetes backend: Namespace, TemplateFile and SessionContainer are required")
 	}
-	if config.APIServer == "" {
-		host, port := os.Getenv("KUBERNETES_SERVICE_HOST"), os.Getenv("KUBERNETES_SERVICE_PORT")
-		if host == "" || port == "" {
-			return nil, errors.New("kubernetes backend: not in a cluster, name the API server")
-		}
-		config.APIServer = "https://" + host + ":" + port
-	}
-	if config.TokenFile == "" {
-		config.TokenFile = serviceAccountDir + "/token"
-	}
-	if config.CAFile == "" {
-		config.CAFile = serviceAccountDir + "/ca.crt"
-	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	// The API server is reached directly, never through the pod's egress
-	// proxy.
-	transport.Proxy = nil
-	if strings.HasPrefix(config.APIServer, "https://") {
-		ca, err := os.ReadFile(config.CAFile)
-		if err != nil {
-			return nil, fmt.Errorf("kubernetes backend: read the cluster CA: %w", err)
-		}
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(ca) {
-			return nil, fmt.Errorf("kubernetes backend: %s holds no certificate", config.CAFile)
-		}
-		transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	api, err := kubehttp.New(kubehttp.Config{
+		APIServer: config.APIServer,
+		TokenFile: config.TokenFile,
+		CAFile:    config.CAFile,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("kubernetes backend: %w", err)
 	}
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	pods := &Pods{config: config, http: &http.Client{Transport: transport, Timeout: 30 * time.Second}, logger: logger, identity: config.Identity}
+	pods := &Pods{config: config, api: api, logger: logger, identity: config.Identity}
 	if pods.identity == "" {
 		pods.identity = newIdentity()
 	}
@@ -191,18 +163,24 @@ func NewWorker(temporalClient client.Client, pods *Pods) worker.Worker {
 // the pod runs.
 func (p *Pods) Start(ctx context.Context, request domain.PodRequest) (domain.PodHandle, error) {
 	handle := domain.PodHandle{Name: PodName(request.Session), TaskQueue: domain.SessionQueue(request.Session)}
-	pod, err := p.render(request, handle)
-	if err != nil {
-		return handle, temporal.NewNonRetryableApplicationError(err.Error(), "PodTemplate", err)
+	annotations := map[string]string{}
+	if request.Owner != "" {
+		annotations[AnnotationOwner] = request.Owner
 	}
-	err = p.do(ctx, http.MethodPost, p.podsPath(), pod, nil)
-	switch {
-	case err == nil:
-		p.logger.Info("session pod created", "session", request.Session, "pod", handle.Name, "owner", request.Owner)
-	case isStatus(err, http.StatusConflict):
-		// An earlier attempt created it.
-	default:
+	if request.OpenTimeout > 0 {
+		annotations[AnnotationOpenTimeout] = request.OpenTimeout.String()
+	}
+	created, err := p.createPod(ctx, podSpec{
+		name:        handle.Name,
+		labels:      map[string]string{LabelSession: request.Session},
+		annotations: annotations,
+		env:         map[string]string{EnvSession: request.Session, EnvTaskQueue: handle.TaskQueue},
+	})
+	if err != nil {
 		return handle, err
+	}
+	if created {
+		p.logger.Info("session pod created", "session", request.Session, "pod", handle.Name, "owner", request.Owner)
 	}
 	return handle, nil
 }
@@ -277,23 +255,58 @@ const podPoll = time.Second
 
 func (p *Pods) podsPath() string { return "/api/v1/namespaces/" + p.config.Namespace + "/pods" }
 
-// render makes a session's pod from the template.
-func (p *Pods) render(request domain.PodRequest, handle domain.PodHandle) (map[string]any, error) {
+// podSpec describes per-pod metadata and container mutations applied on top of
+// the pod template for either a session pod or a pool worker pod.
+type podSpec struct {
+	name        string
+	labels      map[string]string
+	annotations map[string]string
+	env         map[string]string
+	customize   func(container map[string]any) error
+}
+
+// createPod renders spec from the template and posts it to the API server.
+// created is false with a nil error when a pod with the same name already exists.
+func (p *Pods) createPod(ctx context.Context, spec podSpec) (created bool, err error) {
+	pod, err := p.renderPod(spec)
+	if err != nil {
+		return false, temporal.NewNonRetryableApplicationError(err.Error(), "PodTemplate", err)
+	}
+	err = p.do(ctx, http.MethodPost, p.podsPath(), pod, nil)
+	switch {
+	case err == nil:
+		return true, nil
+	case isStatus(err, http.StatusConflict):
+		return false, nil
+	default:
+		return false, err
+	}
+}
+
+// renderPod makes a pod manifest from the template with spec applied.
+func (p *Pods) renderPod(spec podSpec) (map[string]any, error) {
 	pod, container, err := p.template()
 	if err != nil {
 		return nil, err
 	}
-	metadata := namePod(pod, handle.Name)
+	metadata := namePod(pod, spec.name)
 	labels := object(metadata, "labels")
-	labels[LabelSession] = request.Session
 	labels[LabelManaged] = "true"
-	if request.Owner != "" {
-		object(metadata, "annotations")[AnnotationOwner] = request.Owner
+	for k, v := range spec.labels {
+		labels[k] = v
 	}
-	if request.OpenTimeout > 0 {
-		object(metadata, "annotations")[AnnotationOpenTimeout] = request.OpenTimeout.String()
+	if len(spec.annotations) > 0 {
+		annotations := object(metadata, "annotations")
+		for k, v := range spec.annotations {
+			annotations[k] = v
+		}
 	}
-	setEnv(container, map[string]string{EnvSession: request.Session, EnvTaskQueue: handle.TaskQueue})
+	setEnv(container, spec.env)
+	if spec.customize != nil {
+		if err := spec.customize(container); err != nil {
+			return nil, err
+		}
+	}
 	return pod, nil
 }
 
@@ -376,72 +389,19 @@ func object(parent map[string]any, key string) map[string]any {
 	return child
 }
 
-// statusError is a response that was not a success.
-type statusError struct {
-	code    int
-	message string
-}
-
-func (e *statusError) Error() string {
-	return fmt.Sprintf("the Kubernetes API answered %d: %s", e.code, e.message)
-}
-
 func isStatus(err error, code int) bool {
-	var status *statusError
-	return errors.As(err, &status) && status.code == code
+	return kubehttp.IsStatus(err, code)
 }
 
 func (p *Pods) do(ctx context.Context, method, path string, body, result any) error {
-	return p.doAs(ctx, method, path, "application/json", body, result)
-}
-
-// doAs is do with the content type of the body, which a merge patch sets.
-func (p *Pods) doAs(ctx context.Context, method, path, contentType string, body, result any) error {
-	token, err := os.ReadFile(p.config.TokenFile)
-	if err != nil {
-		return fmt.Errorf("read the service account token: %w", err)
-	}
-	var reader io.Reader
-	if body != nil {
-		encoded, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		reader = bytes.NewReader(encoded)
-	}
-	request, err := http.NewRequestWithContext(ctx, method, p.config.APIServer+path, reader)
-	if err != nil {
-		return err
-	}
-	request.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
-	request.Header.Set("Accept", "application/json")
-	if body != nil {
-		request.Header.Set("Content-Type", contentType)
-	}
-	response, err := p.http.Do(request)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	content, err := io.ReadAll(io.LimitReader(response.Body, 4<<20))
-	if err != nil {
-		return err
-	}
-	if response.StatusCode >= 300 {
-		var failure struct {
-			Message string `json:"message"`
-		}
-		_ = json.Unmarshal(content, &failure)
-		status := &statusError{code: response.StatusCode, message: failure.Message}
+	err := p.api.Do(ctx, method, path, body, result)
+	var status *kubehttp.StatusError
+	if errors.As(err, &status) {
 		// A request the API server refuses is refused on every retry.
-		if response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusForbidden ||
-			response.StatusCode == http.StatusUnprocessableEntity || response.StatusCode == http.StatusUnauthorized {
+		switch status.Code {
+		case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusUnprocessableEntity:
 			return temporal.NewNonRetryableApplicationError(status.Error(), "KubernetesRefused", status)
 		}
-		return status
 	}
-	if result != nil {
-		return json.Unmarshal(content, result)
-	}
-	return nil
+	return err
 }

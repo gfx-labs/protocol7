@@ -13,7 +13,6 @@ import (
 
 	"github.com/gfx-labs/protocol7/pkg/domain"
 	"github.com/gfx-labs/protocol7/pkg/execution/snapshot"
-	"github.com/gfx-labs/protocol7/pkg/orchestration/activity"
 )
 
 // Config configures a core worker.
@@ -53,7 +52,7 @@ type Worker struct {
 	taskQueue string
 	worker    worker.Worker
 	logger    *slog.Logger
-	sessions  *activity.Sessions
+	sessions  *Sessions
 	// session is the one session that Start restores.
 	session   string
 	snapshots bool
@@ -64,7 +63,7 @@ type Worker struct {
 
 // New returns a core worker that serves sessions' activities. It does not
 // poll until Start.
-func New(config Config, temporalClient client.Client, sessions *activity.Sessions, logger *slog.Logger) (*Worker, error) {
+func New(config Config, temporalClient client.Client, sessions *Sessions, logger *slog.Logger) (*Worker, error) {
 	taskQueue := config.TaskQueue
 	if taskQueue == "" {
 		var err error

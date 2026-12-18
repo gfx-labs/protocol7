@@ -128,7 +128,7 @@ func unzip(root *os.Root, dest string, archive *zip.Reader, limit int64) (files 
 		if err := root.MkdirAll(path.Dir(target), 0o755); err != nil {
 			return files, size, err
 		}
-		written, err := writeFile(root, target, openZipEntry(file), mode&0o111 != 0, limit-size)
+		written, err := writeFile(root, target, file.Open, mode&0o111 != 0, limit-size)
 		size += written
 		if err != nil {
 			return files, size, err
@@ -137,8 +137,6 @@ func unzip(root *os.Root, dest string, archive *zip.Reader, limit int64) (files 
 	}
 	return files, size, nil
 }
-
-func openZipEntry(file *zip.File) func() (io.ReadCloser, error) { return file.Open }
 
 // writeFile writes what open returns to name in root, at most limit bytes.
 func writeFile(root *os.Root, name string, open func() (io.ReadCloser, error), executable bool, limit int64) (int64, error) {

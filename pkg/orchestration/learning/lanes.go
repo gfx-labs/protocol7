@@ -3,6 +3,7 @@ package learning
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -39,7 +40,7 @@ var Protected = []string{".github/**", "**/CODEOWNERS", "**/.github/**"}
 
 // Validate says whether the patterns can be matched.
 func (l Lanes) Validate() error {
-	for _, pattern := range slices2(l.Fast, l.Person) {
+	for _, pattern := range slices.Concat(l.Fast, l.Person) {
 		if strings.TrimSpace(pattern) == "" || strings.HasPrefix(pattern, "/") {
 			return fmt.Errorf("the lane pattern %q is empty or starts with a slash", pattern)
 		}
@@ -54,8 +55,6 @@ func (l Lanes) Validate() error {
 	}
 	return nil
 }
-
-func slices2(a, b []string) []string { return append(append([]string(nil), a...), b...) }
 
 // Classify says the lane of a change that touches the paths, which are
 // slash-separated and relative to the repository's root, and include the
