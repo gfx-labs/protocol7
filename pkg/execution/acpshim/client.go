@@ -174,6 +174,10 @@ func (agentRequests) CompleteElicitation(context.Context, acp.CompleteElicitatio
 	return nil
 }
 
+func (agentRequests) AuthStatusUpdate(context.Context, acp.AuthStatusUpdateNotification) error {
+	return nil
+}
+
 func (agentRequests) CreateElicitation(context.Context, acp.CreateElicitationRequest) (acp.CreateElicitationResponse, error) {
 	return acp.CreateElicitationResponse{}, acp.NewMethodNotFound(acp.ClientMethodElicitationCreate)
 }

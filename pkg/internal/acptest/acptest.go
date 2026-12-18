@@ -131,6 +131,18 @@ func (s *Stub) Logout(context.Context, acp.LogoutRequest) (acp.LogoutResponse, e
 	return acp.LogoutResponse{}, ErrUnused
 }
 
+func (s *Stub) AuthStatus(context.Context, acp.AuthStatusRequest) (acp.AuthStatusResponse, error) {
+	return acp.AuthStatusResponse{}, ErrUnused
+}
+
+func (s *Stub) SessionOptions(context.Context, acp.SessionOptionsRequest) (acp.SessionOptionsResponse, error) {
+	return acp.SessionOptionsResponse{}, ErrUnused
+}
+
+func (s *Stub) SetSessionTitle(context.Context, acp.SetSessionTitleRequest) (acp.SetSessionTitleResponse, error) {
+	return acp.SetSessionTitleResponse{}, ErrUnused
+}
+
 func (s *Stub) CloseSession(context.Context, acp.CloseSessionRequest) (acp.CloseSessionResponse, error) {
 	return acp.CloseSessionResponse{}, ErrUnused
 }
