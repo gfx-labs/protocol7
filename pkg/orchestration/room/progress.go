@@ -204,6 +204,11 @@ func (t *threadRun) followProgress(ctx workflow.Context, turnID string) func() {
 	if t.options.Frames == nil || t.session == nil {
 		return func() {}
 	}
+	// A thread that began before turn progress ran its turns without the
+	// activity, and replays as it did.
+	if workflow.GetVersion(ctx, "turn-progress", workflow.DefaultVersion, 1) == workflow.DefaultVersion {
+		return func() {}
+	}
 	follow, cancel := workflow.WithCancel(ctx)
 	workflow.ExecuteActivity(workflow.WithActivityOptions(follow, progressOptions), ActivityProgress, ProgressRequest{
 		Room: t.state.Room, Thread: t.state.Id, Session: t.session.ID, Turn: turnID, Since: workflow.Now(ctx),

@@ -1,0 +1,55 @@
+package room_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"go.temporal.io/sdk/worker"
+	"go.temporal.io/sdk/workflow"
+
+	"github.com/gfx-labs/protocol7/pkg/domain"
+	"github.com/gfx-labs/protocol7/pkg/orchestration/room"
+	"github.com/gfx-labs/protocol7/pkg/p7"
+)
+
+// noFrames is a reader of session frames that holds none.
+type noFrames struct{}
+
+func (noFrames) ReadSince(context.Context, string, time.Time, func(domain.Frame) error) error {
+	return nil
+}
+
+// The histories of a room and of a thread, recorded on a Temporal dev server
+// from master as it was before turn progress (protocol7 c23fa6d, the test of
+// TestRoomsAnswerInThreads with its histories written out), replay on the
+// workflows as they are, with a reader of frames set, as a worker that serves
+// progress has it. A thread that ran a turn before the change starts no
+// progress activity, because workflow.GetVersion(turn-progress) says it began
+// before it. The thread's history holds three turns, a quiet message, a stop,
+// and the session's idle close; the room's holds the posts, the fork and the
+// updates.
+func TestRoomHistoriesReplay(t *testing.T) {
+	options := room.Options{
+		Log:    room.NewLog(nil),
+		Frames: noFrames{},
+		Prompt: func(workflow.Context, *room.Turn) (room.Prompt, error) { return room.Prompt{Text: "x"}, nil },
+		Session: func(*room.Thread) p7.SessionSpec {
+			return p7.SessionSpec{Placement: p7.Placement{Backend: p7.BackendHost, Host: "replay"}}
+		},
+	}
+	tests := []struct{ name, file string }{
+		{"room", "testdata/room-before-progress.json"},
+		{"thread", "testdata/thread-before-progress.json"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			replayer, err := worker.NewWorkflowReplayerWithOptions(worker.WorkflowReplayerOptions{DataConverter: p7.DataConverter()})
+			require.NoError(t, err)
+			replayer.RegisterWorkflowWithOptions(room.Room, workflow.RegisterOptions{Name: room.RoomWorkflowName})
+			replayer.RegisterWorkflowWithOptions(room.NewThread(options), workflow.RegisterOptions{Name: room.ThreadWorkflowName})
+			require.NoError(t, replayer.ReplayWorkflowHistoryFromJSONFile(nil, test.file))
+		})
+	}
+}
