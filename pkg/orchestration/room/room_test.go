@@ -84,6 +84,9 @@ func (a *roomAgent) Prompt(ctx context.Context, request acp.PromptRequest) (acp.
 		blocks = append(blocks, strings.TrimSpace(block.Text.Text))
 	}
 	text := blocks[len(blocks)-1]
+	if strings.HasSuffix(text, ": progress") {
+		return a.writeSlowly(ctx, request.SessionId)
+	}
 	if strings.Contains(text, "stall") {
 		a.mu.Lock()
 		a.cancelled = make(chan struct{})
@@ -92,9 +95,9 @@ func (a *roomAgent) Prompt(ctx context.Context, request acp.PromptRequest) (acp.
 		<-cancelled
 		return acp.PromptResponse{StopReason: acp.StopReasonCancelled}, nil
 	}
-	if strings.Contains(text, "hold") {
+	if name := holdName(text); name != "" {
 		for {
-			if _, err := os.Stat(a.gate); err == nil {
+			if _, err := os.Stat(a.gate + "." + name); err == nil {
 				break
 			}
 			select {
@@ -105,6 +108,39 @@ func (a *roomAgent) Prompt(ctx context.Context, request acp.PromptRequest) (acp.
 		}
 	}
 	return a.Reply(ctx, request.SessionId, fmt.Sprintf("model=%s | %s", a.model, strings.Join(blocks, " || ")))
+}
+
+// holdName is the gate a prompt waits for: "hold:one" waits for "<gate>.one".
+func holdName(text string) string {
+	_, rest, ok := strings.Cut(text, "hold:")
+	if !ok {
+		return ""
+	}
+	name, _, _ := strings.Cut(rest, " ")
+	return name
+}
+
+// writeSlowly answers with some text, a tool call, a pause and more text, so
+// that the room sees a turn in progress.
+func (a *roomAgent) writeSlowly(ctx context.Context, id acp.SessionId) (acp.PromptResponse, error) {
+	chunk := func(text string) error {
+		return a.Connection.SessionUpdate(ctx, acp.SessionNotification{SessionId: id, Update: acp.SessionUpdate{
+			AgentMessageChunk: &acp.SessionUpdateAgentMessageChunk{Content: acp.ContentBlock{Text: &acp.ContentBlockText{Type: "text", Text: text}}},
+		}})
+	}
+	if err := chunk("working"); err != nil {
+		return acp.PromptResponse{}, err
+	}
+	if err := a.Connection.SessionUpdate(ctx, acp.SessionNotification{SessionId: id, Update: acp.SessionUpdate{
+		ToolCall: &acp.SessionUpdateToolCall{SessionUpdate: "tool_call", ToolCallId: "call-1", Title: "Run the tests", Kind: acp.ToolKindExecute, Status: acp.ToolCallStatusInProgress},
+	}}); err != nil {
+		return acp.PromptResponse{}, err
+	}
+	time.Sleep(1200 * time.Millisecond)
+	if err := chunk(" done"); err != nil {
+		return acp.PromptResponse{}, err
+	}
+	return acp.PromptResponse{StopReason: acp.StopReasonEndTurn}, nil
 }
 
 // feed collects the events a reader of the log passes on.
@@ -229,6 +265,11 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 	}
 	defer rooms.Close()
 	log := room.NewLog(rooms)
+	frames := stream.New(nats.URL())
+	if err := frames.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer frames.Close()
 
 	gate := t.TempDir() + "/release"
 	server := temporaltest.Shared(t)
@@ -245,6 +286,8 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 		Root: root, ShimBinary: binary,
 		Harness: session.Harness{Command: binary, Env: []string{agentEnv + "=1", gateEnv + "=" + gate}},
 		Tools:   coreworker.ToolCalls{Temporal: server.Client()},
+		// The session's frames reach the room through the stream.
+		Publisher: frames,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -265,8 +308,10 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = room.Register(worker, room.Options{
-		Log:   log,
-		Agent: "agent",
+		Log:              log,
+		Frames:           frames,
+		ProgressInterval: 200 * time.Millisecond,
+		Agent:            "agent",
 		Session: func(*room.Thread) p7.SessionSpec {
 			return p7.SessionSpec{Placement: p7.Placement{Backend: p7.BackendHost, Host: host}}
 		},
@@ -377,16 +422,20 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 
 	// Two messages that come during a turn are answered together by the next
 	// turn, with the identity of the one that came first.
-	post(t, client, roomID, thread, "c4", "alice", "hold on", false)
+	post(t, client, roomID, thread, "c4", "alice", "hold:one on", false)
 	live.until("the turn that holds", func(event *room.RoomEvent) bool {
 		return event.Thread == thread && event.GetTurnStarted() != nil && event.GetTurnStarted().Turn == thread+"-4"
 	})
-	post(t, client, roomID, thread, "c5", "bob", "one", false)
+	one := post(t, client, roomID, thread, "c5", "bob", "one", false)
 	post(t, client, roomID, thread, "c6", "alice", "two", false)
-	if err := os.WriteFile(gate, nil, 0o600); err != nil {
-		t.Fatal(err)
+	release := func(name string) {
+		t.Helper()
+		if err := os.WriteFile(gate+"."+name, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	contains(t, live.reply(thread, 3), "alice: hold on")
+	release("one")
+	contains(t, live.reply(thread, 3), "alice: hold:one on")
 	together := live.reply(thread, 4)
 	live.ended(thread, 5)
 	contains(t, together, "model=bob-model", "bob: one\nalice: two")
@@ -399,6 +448,115 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 	}
 	if state.Session.GetId() != sessionID {
 		t.Errorf("the thread's session changed from %s to %s between turns", sessionID, state.Session.GetId())
+	}
+
+	// While a turn runs the log carries what it has written so far and its
+	// tool calls, a few times a second at most, and the reply when it ends.
+	post(t, client, roomID, thread, "c7p", "alice", "progress", false)
+	progressTurn := thread + "-6"
+	contains(t, live.reply(thread, 5), "working done")
+	live.ended(thread, 6)
+	var progress []*room.RoomEvent
+	_, logged := live.snapshot()
+	for _, event := range logged {
+		if event.GetTurnProgress().GetTurn() == progressTurn {
+			progress = append(progress, event)
+		}
+	}
+	if len(progress) == 0 || len(progress) > 10 {
+		t.Fatalf("%d progress events for a turn of about a second at a 200ms limit, want between 1 and 10", len(progress))
+	}
+	previous := ""
+	for _, event := range progress {
+		text := event.GetTurnProgress().Text
+		if !strings.HasPrefix(text, previous) || !strings.HasPrefix("working done", text) {
+			t.Errorf("progress text %q does not continue %q", text, previous)
+		}
+		previous = text
+		if tools := event.GetTurnProgress().Tools; len(tools) != 1 || tools[0].Title != "Run the tests" || tools[0].Kind != "execute" {
+			t.Errorf("progress tools %v, want the one call", tools)
+		}
+	}
+
+	// A message that waits for its turn can be edited or deleted, and so can
+	// one that was answered, in the log. Only its author may edit it, and its
+	// author or an owner delete it.
+	post(t, client, roomID, thread, "c8h", "alice", "hold:two", false)
+	live.until("the turn that holds again", func(event *room.RoomEvent) bool {
+		return event.Thread == thread && event.GetTurnStarted().GetTurn() == thread+"-7"
+	})
+	typo := post(t, client, roomID, thread, "c8a", "bob", "typo", false)
+	doomed := post(t, client, roomID, thread, "c8b", "bob", "remove me", false)
+	post(t, client, roomID, thread, "c8c", "bob", "keep", false)
+	edit := func(login, message, text string) error {
+		return client.Edit(t.Context(), &room.EditMessageRequest{Room: roomID, Thread: thread, Message: message, Author: &room.Author{Login: login}, Parts: room.Text(text)})
+	}
+	remove := func(login, message string) error {
+		return client.Delete(t.Context(), &room.DeleteMessageRequest{Room: roomID, Thread: thread, Message: message, Author: &room.Author{Login: login}})
+	}
+	if err := edit("alice", typo.Message, "not yours"); err == nil {
+		t.Error("a member edited another's message")
+	}
+	if err := remove("carol", doomed.Message); err == nil {
+		t.Error("a member deleted another's message")
+	}
+	if err := edit("bob", typo.Message, "fixed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := remove("alice", doomed.Message); err != nil {
+		t.Fatal(err)
+	}
+	if err := edit("bob", doomed.Message, "again"); err == nil {
+		t.Error("a deleted message was edited")
+	}
+	release("two")
+	live.reply(thread, 6)
+	answered := live.reply(thread, 7)
+	live.ended(thread, 8)
+	contains(t, answered, "bob: fixed\nbob: keep")
+	if strings.Contains(answered, "typo") || strings.Contains(answered, "remove me") {
+		t.Errorf("the turn was sent the message as it was before the edit or after the delete: %q", answered)
+	}
+	if err := edit("bob", one.Message, "uno"); err != nil {
+		t.Fatal(err)
+	}
+
+	// A page of the thread is read from the log, as the messages stand now.
+	var texts []string
+	current, next, err := log.Messages(t.Context(), roomID, thread, 0, 0)
+	if err != nil || next != 0 {
+		t.Fatalf("the thread's messages: %v, next %d", err, next)
+	}
+	for _, message := range current {
+		texts = append(texts, room.Plain(message))
+	}
+	for _, text := range texts {
+		if text == "remove me" || text == "typo" || text == "one" {
+			t.Errorf("the thread lists %q, which was deleted or replaced", text)
+		}
+	}
+	for _, want := range []string{"hello", "second", "uno", "fixed", "keep"} {
+		if !slices.Contains(texts, want) {
+			t.Errorf("the thread's messages %q lack %q", texts, want)
+		}
+	}
+	var paged []string
+	for cursor, pages := uint64(0), 0; ; pages++ {
+		page, older, err := log.Messages(t.Context(), roomID, thread, cursor, 4)
+		if err != nil || len(page) > 4 || pages > len(current) {
+			t.Fatalf("a page of 4: %d messages, %v", len(page), err)
+		}
+		var texts []string
+		for _, message := range page {
+			texts = append(texts, room.Plain(message))
+		}
+		paged = append(texts, paged...)
+		if cursor = older; cursor == 0 {
+			break
+		}
+	}
+	if !slices.Equal(paged, texts) {
+		t.Errorf("the pages read back to front are %q, want %q", paged, texts)
 	}
 
 	// A fork from a message opens a thread whose root is a copy of it, said

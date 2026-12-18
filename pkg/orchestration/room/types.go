@@ -37,12 +37,14 @@ type (
 	ThreadRef    = naviv1.ThreadRef
 	ThreadOrigin = naviv1.ThreadOrigin
 
-	PostMessageRequest  = naviv1.PostMessageRequest
-	PostMessageResponse = naviv1.PostMessageResponse
-	ForkThreadRequest   = naviv1.ForkThreadRequest
-	ForkThreadResponse  = naviv1.ForkThreadResponse
-	UpdateRoomRequest   = naviv1.UpdateRoomRequest
-	StopTurnRequest     = naviv1.StopTurnRequest
+	PostMessageRequest   = naviv1.PostMessageRequest
+	PostMessageResponse  = naviv1.PostMessageResponse
+	EditMessageRequest   = naviv1.EditMessageRequest
+	DeleteMessageRequest = naviv1.DeleteMessageRequest
+	ForkThreadRequest    = naviv1.ForkThreadRequest
+	ForkThreadResponse   = naviv1.ForkThreadResponse
+	UpdateRoomRequest    = naviv1.UpdateRoomRequest
+	StopTurnRequest      = naviv1.StopTurnRequest
 )
 
 // Roles of a member.
@@ -80,6 +82,11 @@ const (
 	UpdateRoom = "update-room"
 	// UpdateStop stops the turn of a thread. It takes a StopTurnRequest.
 	UpdateStop = "stop"
+	// UpdateEdit replaces the parts of a message (an EditMessageRequest), and
+	// UpdateDelete removes one (a DeleteMessageRequest). A message that still
+	// waits for its turn is changed in the thread's queue as well.
+	UpdateEdit   = "edit-message"
+	UpdateDelete = "delete-message"
 	// QueryRoom returns the RoomState, and QueryThread the ThreadState.
 	QueryRoom   = "room"
 	QueryThread = "thread"
@@ -87,12 +94,18 @@ const (
 	// stops its turn (a StopTurnRequest). The room sends both.
 	SignalInbound = "inbound"
 	SignalStop    = "stop"
+	// SignalEdit and SignalDelete tell a thread that a message changed (an
+	// EditMessageRequest and a DeleteMessageRequest).
+	SignalEdit   = "edit"
+	SignalDelete = "delete"
 )
 
 // Names of the activities Register registers.
 const (
 	ActivityPublish    = "p7.room.Publish"
 	ActivityTranscript = "p7.room.Transcript"
+	ActivityMessage    = "p7.room.Message"
+	ActivityProgress   = "p7.room.Progress"
 )
 
 // RoomWorkflowID is the workflow ID of a room.

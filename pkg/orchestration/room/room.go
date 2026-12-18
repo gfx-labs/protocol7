@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	enumspb "go.temporal.io/api/enums/v1"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/gfx-labs/protocol7/pkg/orchestration/upgrade"
 	"github.com/gfx-labs/protocol7/pkg/support/ids"
+	"github.com/gfx-labs/protocol7/pkg/support/prompt"
 	naviv1 "github.com/gfx-labs/protocol7/pkg/transport/naviapi/navi/v1"
 )
 
@@ -25,6 +27,8 @@ const (
 	// receiptsKept is how many post and fork results the room keeps to answer
 	// a retry. A client retries within seconds, so the latest few suffice.
 	receiptsKept = 256
+	// titleLength bounds the title of a thread in the room's index.
+	titleLength = 80
 )
 
 // publishOptions are those of the activity that adds an event to the log. It
@@ -87,6 +91,16 @@ func Room(ctx workflow.Context, state *RoomState) error {
 	}
 	if err := workflow.SetUpdateHandlerWithOptions(ctx, UpdateFork, run.fork, workflow.UpdateHandlerOptions{
 		Validator: run.validateFork,
+	}); err != nil {
+		return err
+	}
+	if err := workflow.SetUpdateHandlerWithOptions(ctx, UpdateEdit, run.edit, workflow.UpdateHandlerOptions{
+		Validator: run.validateEdit,
+	}); err != nil {
+		return err
+	}
+	if err := workflow.SetUpdateHandlerWithOptions(ctx, UpdateDelete, run.remove, workflow.UpdateHandlerOptions{
+		Validator: run.validateDelete,
 	}); err != nil {
 		return err
 	}
@@ -311,6 +325,10 @@ func (r *roomRun) inbound(message *RoomMessage, who *identity) *Inbound {
 // reach the log before the message it answers.
 func (r *roomRun) openThread(ctx workflow.Context, ref *ThreadRef, messages []*RoomMessage, queue []*Inbound, transcript []*RoomMessage) error {
 	ref.Created = timestamppb.New(workflow.Now(ctx))
+	if len(messages) > 0 {
+		ref.Title = prompt.Truncate(strings.Join(strings.Fields(Plain(messages[0])), " "), titleLength)
+		ref.Author = first(messages[0].GetAuthor().GetLogin(), messages[0].GetAuthor().GetName())
+	}
 	if err := publish(ctx, &RoomEvent{Room: r.state.Id, Thread: ref.Id, Event: &naviv1.RoomEvent_ThreadOpened{ThreadOpened: &naviv1.ThreadOpened{Root: ref.Root, ForkedFrom: ref.ForkedFrom}}}); err != nil {
 		return err
 	}
@@ -506,4 +524,102 @@ func (r *roomRun) publishChange(ctx workflow.Context) error {
 	return publish(ctx, &RoomEvent{Room: r.state.Id, Event: &naviv1.RoomEvent_RoomChanged{RoomChanged: &naviv1.RoomChanged{
 		Name: r.state.Name, Settings: r.state.Settings, Members: r.state.Members, Bindings: r.state.Bindings,
 	}}})
+}
+
+func (r *roomRun) validateEdit(_ workflow.Context, request *EditMessageRequest) error {
+	if request.GetMessage() == "" || len(request.GetParts()) == 0 {
+		return errors.New("an edit needs a message and its new parts")
+	}
+	if r.thread(request.GetThread()) == nil {
+		return fmt.Errorf("the room has no thread %s", request.GetThread())
+	}
+	_, err := resolve(r.state, request.GetAuthor(), RoleMember)
+	return err
+}
+
+func (r *roomRun) validateDelete(_ workflow.Context, request *DeleteMessageRequest) error {
+	if request.GetMessage() == "" {
+		return errors.New("a delete needs a message")
+	}
+	if r.thread(request.GetThread()) == nil {
+		return fmt.Errorf("the room has no thread %s", request.GetThread())
+	}
+	_, err := resolve(r.state, request.GetAuthor(), RoleMember)
+	return err
+}
+
+// messageOf reads a message of a thread as the log has it now.
+func (r *roomRun) messageOf(ctx workflow.Context, thread, message string) (*RoomMessage, error) {
+	options := workflow.ActivityOptions{
+		StartToCloseTimeout: 2 * time.Minute,
+		RetryPolicy:         &temporal.RetryPolicy{InitialInterval: time.Second, BackoffCoefficient: 2, MaximumInterval: 30 * time.Second, MaximumAttempts: 5},
+	}
+	var found *RoomMessage
+	err := workflow.ExecuteActivity(workflow.WithActivityOptions(ctx, options), ActivityMessage,
+		MessageRequest{Room: r.state.Id, Thread: thread, Message: message}).Get(ctx, &found)
+	return found, err
+}
+
+// writtenBy says whether who wrote message.
+func writtenBy(message *RoomMessage, who *Author) bool {
+	author := message.GetAuthor()
+	switch {
+	case author.GetKind() != who.Kind:
+		return false
+	case author.GetLogin() != "" || who.Login != "":
+		return author.GetLogin() == who.Login
+	default:
+		return author.GetPlatform() == who.Platform && author.GetAccount() == who.Account
+	}
+}
+
+// edit replaces the parts of a message its author wrote.
+func (r *roomRun) edit(ctx workflow.Context, request *EditMessageRequest) error {
+	if err := r.mutex.Lock(ctx); err != nil {
+		return err
+	}
+	defer r.mutex.Unlock()
+	who, err := resolve(r.state, request.Author, RoleMember)
+	if err != nil {
+		return err
+	}
+	message, err := r.messageOf(ctx, request.Thread, request.Message)
+	if err != nil {
+		return err
+	}
+	if !writtenBy(message, who.author) {
+		return errors.New("only the author of a message may edit it")
+	}
+	request = proto.Clone(request).(*EditMessageRequest)
+	if err := publish(ctx, &RoomEvent{Room: r.state.Id, Thread: request.Thread, Event: &naviv1.RoomEvent_MessageEdited{MessageEdited: &naviv1.MessageEdited{
+		Message: request.Message, Parts: request.Parts, Edited: timestamppb.New(workflow.Now(ctx)),
+	}}}); err != nil {
+		return err
+	}
+	return workflow.SignalExternalWorkflow(ctx, ThreadWorkflowID(r.state.Id, request.Thread), "", SignalEdit, request).Get(ctx, nil)
+}
+
+// remove deletes a message. Its author may, and so may an owner of the room.
+func (r *roomRun) remove(ctx workflow.Context, request *DeleteMessageRequest) error {
+	if err := r.mutex.Lock(ctx); err != nil {
+		return err
+	}
+	defer r.mutex.Unlock()
+	who, err := resolve(r.state, request.Author, RoleMember)
+	if err != nil {
+		return err
+	}
+	message, err := r.messageOf(ctx, request.Thread, request.Message)
+	if err != nil {
+		return err
+	}
+	if !writtenBy(message, who.author) {
+		if _, err := resolve(r.state, request.Author, RoleOwner); err != nil {
+			return errors.New("only the author of a message or an owner of the room may delete it")
+		}
+	}
+	if err := publish(ctx, &RoomEvent{Room: r.state.Id, Thread: request.Thread, Event: &naviv1.RoomEvent_MessageDeleted{MessageDeleted: &naviv1.MessageDeleted{Message: request.Message}}}); err != nil {
+		return err
+	}
+	return workflow.SignalExternalWorkflow(ctx, ThreadWorkflowID(r.state.Id, request.Thread), "", SignalDelete, request).Get(ctx, nil)
 }

@@ -109,3 +109,13 @@ func (c *Client) Update(ctx context.Context, request *UpdateRoomRequest) (*RoomS
 func (c *Client) Stop(ctx context.Context, request *StopTurnRequest) error {
 	return c.update(ctx, request.Room, UpdateStop, request, nil)
 }
+
+// Edit replaces the parts of a message. Only its author may.
+func (c *Client) Edit(ctx context.Context, request *EditMessageRequest) error {
+	return c.update(ctx, request.Room, UpdateEdit, request, nil)
+}
+
+// Delete removes a message. Its author may, and so may an owner.
+func (c *Client) Delete(ctx context.Context, request *DeleteMessageRequest) error {
+	return c.update(ctx, request.Room, UpdateDelete, request, nil)
+}

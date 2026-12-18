@@ -100,12 +100,16 @@ func (t *threadRun) run(ctx workflow.Context) error {
 
 	inbound := workflow.GetSignalChannel(ctx, SignalInbound)
 	stops := workflow.GetSignalChannel(ctx, SignalStop)
+	edits := workflow.GetSignalChannel(ctx, SignalEdit)
+	deletes := workflow.GetSignalChannel(ctx, SignalDelete)
 	// Signals are taken as they arrive, also while a turn runs, so that the
 	// state always shows what waits.
 	workflow.Go(ctx, func(ctx workflow.Context) {
 		selector := workflow.NewSelector(ctx)
 		onReceive(ctx, selector, inbound, t.take)
 		onReceive(ctx, selector, stops, t.stop)
+		onReceive(ctx, selector, edits, func(request *EditMessageRequest) { t.edit(ctx, request) })
+		onReceive(ctx, selector, deletes, t.remove)
 		cancelled := false
 		selector.AddReceive(ctx.Done(), func(workflow.ReceiveChannel, bool) { cancelled = true })
 		for !cancelled {
@@ -144,6 +148,8 @@ func (t *threadRun) run(ctx workflow.Context) error {
 				// lost between this run and the next.
 				drain(inbound, t.take)
 				drain(stops, t.stop)
+				drain(edits, func(request *EditMessageRequest) { t.edit(ctx, request) })
+				drain(deletes, t.remove)
 				if !t.closing && !t.waiting() {
 					t.syncSession()
 					return upgrade.ContinueAsNew(ctx, ThreadWorkflowName, state)
@@ -192,6 +198,21 @@ func (t *threadRun) stop(request *StopTurnRequest) {
 	if t.cancelTurn != nil {
 		t.cancelTurn()
 	}
+}
+
+// edit replaces the parts of a message that still waits for its turn. One that
+// a turn already took stays as it was said to the agent.
+func (t *threadRun) edit(ctx workflow.Context, request *EditMessageRequest) {
+	for _, queued := range t.state.Queue {
+		if queued.Message.Id == request.Message {
+			queued.Message.Parts, queued.Message.Edited = request.Parts, timestamppb.New(workflow.Now(ctx))
+		}
+	}
+}
+
+// remove drops a message that still waits for its turn.
+func (t *threadRun) remove(request *DeleteMessageRequest) {
+	t.state.Queue = slices.DeleteFunc(t.state.Queue, func(queued *Inbound) bool { return queued.Message.Id == request.Message })
 }
 
 // waiting is true when a message that is not quiet waits.
@@ -330,6 +351,7 @@ func (t *threadRun) runTurn(turnCtx, ctx workflow.Context, turnID string, lead *
 		t.session = session
 		t.syncSession()
 	}
+	defer t.followProgress(ctx, turnID)()
 	request, err := t.prompt(ctx, turnID, lead, messages, "")
 	if err != nil {
 		return p7.Turn{}, err
