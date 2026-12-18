@@ -14,13 +14,15 @@ import (
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+
+	"github.com/gfx-labs/protocol7/pkg/execution/snapshot/snapshottest"
 )
 
-// The S3 tests run against a real SeaweedFS, which is what the cluster runs.
-// Point them at a service with ARTIFACT_TEST_S3_ENDPOINT, ARTIFACT_TEST_S3_ACCESS_KEY and
-// ARTIFACT_TEST_S3_SECRET_KEY (the bucket is made), or at a weed binary with
-// ARTIFACT_TEST_WEED, which the test starts with a key of its own. With neither
-// they skip.
+// The S3 tests run against an in-process gofakes3 server by default so they
+// always execute on CI. To run them against a real SeaweedFS instead, point
+// them at a service with ARTIFACT_TEST_S3_ENDPOINT, ARTIFACT_TEST_S3_ACCESS_KEY
+// and ARTIFACT_TEST_S3_SECRET_KEY (the bucket is made), or at a weed binary
+// with ARTIFACT_TEST_WEED, which the test starts with a key of its own.
 
 const (
 	testAccessKey = "artifact-test-access"
@@ -36,12 +38,14 @@ func testS3(t *testing.T) S3Config {
 		SecretKey: os.Getenv("ARTIFACT_TEST_S3_SECRET_KEY"),
 	}
 	if config.Endpoint == "" {
-		weed := os.Getenv("ARTIFACT_TEST_WEED")
-		if weed == "" {
-			t.Skip("set ARTIFACT_TEST_WEED or ARTIFACT_TEST_S3_ENDPOINT to test against SeaweedFS")
+		if weed := os.Getenv("ARTIFACT_TEST_WEED"); weed != "" {
+			config.Endpoint = startWeed(t, weed)
+			config.AccessKey, config.SecretKey = testAccessKey, testSecretKey
+		} else {
+			fake := snapshottest.Start(t)
+			config.Endpoint = fake.Host()
+			config.AccessKey, config.SecretKey = snapshottest.AccessKey, snapshottest.SecretKey
 		}
-		config.Endpoint = startWeed(t, weed)
-		config.AccessKey, config.SecretKey = testAccessKey, testSecretKey
 	}
 	config.Bucket = fmt.Sprintf("p7-artifacts-test-%d", time.Now().UnixNano())
 	client, err := minio.New(config.Endpoint, &minio.Options{Creds: credentials.NewStaticV4(config.AccessKey, config.SecretKey, ""), BucketLookup: minio.BucketLookupPath})

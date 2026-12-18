@@ -14,9 +14,8 @@ import (
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
-	"github.com/spiffe/go-spiffe/v2/spiffeid"
-	"github.com/spiffe/go-spiffe/v2/spiffetls/tlsconfig"
-	"github.com/spiffe/go-spiffe/v2/workloadapi"
+
+	"github.com/gfx-labs/protocol7/pkg/internal/spiffetls"
 )
 
 const (
@@ -65,21 +64,11 @@ func Subscribe(ctx context.Context, config SubscriberConfig, handle func(context
 	if config.URL == "" || config.Consumer == "" || config.ServerID == "" {
 		return errors.New("hooks subscriber needs URL, Consumer and ServerID")
 	}
-	serverID, err := spiffeid.FromString(config.ServerID)
+	tlsConfig, closeSource, err := spiffetls.ClientConfig(ctx, config.SPIFFESocket, config.ServerID)
 	if err != nil {
-		return fmt.Errorf("bus SPIFFE ID %q: %w", config.ServerID, err)
+		return fmt.Errorf("bus SPIFFE: %w", err)
 	}
-	var sourceOptions []workloadapi.X509SourceOption
-	if config.SPIFFESocket != "" {
-		sourceOptions = append(sourceOptions, workloadapi.WithClientOptions(workloadapi.WithAddr(config.SPIFFESocket)))
-	}
-	source, err := workloadapi.NewX509Source(ctx, sourceOptions...)
-	if err != nil {
-		return fmt.Errorf("get an SVID from the SPIFFE Workload API: %w", err)
-	}
-	defer source.Close()
-	tlsConfig := tlsconfig.MTLSClientConfig(source, source, tlsconfig.AuthorizeID(serverID))
-	tlsConfig.MinVersion = tls.VersionTLS13
+	defer closeSource()
 	return subscribe(ctx, config.URL, config.Consumer, tlsConfig, handle)
 }
 

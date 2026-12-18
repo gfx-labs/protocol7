@@ -407,11 +407,25 @@ func TestAFollowUpRequestNamesTheEarlierChat(t *testing.T) {
 // histories, so a change that needs a version marker is caught here.
 func TestHistoriesFromBeforeProjectRequestsReplay(t *testing.T) {
 	for _, file := range []string{"chat-before-project-requests.json", "child-chat-before-project-requests.json"} {
-		replayer := worker.NewWorkflowReplayer()
-		replayer.RegisterWorkflowWithOptions(chat.NewWorkflow(chat.Options{}), workflow.RegisterOptions{Name: chat.WorkflowName})
-		if err := replayer.ReplayWorkflowHistoryFromJSONFile(replayLogger{}, "testdata/"+file); err != nil {
-			t.Errorf("%s: %v", file, err)
-		}
+		t.Run(file, func(t *testing.T) {
+			replayHistory(t, file)
+		})
+	}
+}
+
+func replayHistory(t *testing.T, file string, options ...chat.Options) {
+	t.Helper()
+	var opt chat.Options
+	if len(options) > 0 {
+		opt = options[0]
+	}
+	replayer, err := worker.NewWorkflowReplayerWithOptions(worker.WorkflowReplayerOptions{DataConverter: p7.DataConverter()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayer.RegisterWorkflowWithOptions(chat.NewWorkflow(opt), workflow.RegisterOptions{Name: chat.WorkflowName})
+	if err := replayer.ReplayWorkflowHistoryFromJSONFile(replayLogger{}, "testdata/"+file); err != nil {
+		t.Errorf("%s: %v", file, err)
 	}
 }
 

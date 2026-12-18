@@ -145,6 +145,19 @@ func (c *Client) agent(ctx context.Context, project string) (*a2aclient.Client, 
 	return client, nil
 }
 
+// projectAgent resolves name (or the default project) and returns its A2A client.
+func (c *Client) projectAgent(ctx context.Context, name string) (string, *a2aclient.Client, error) {
+	project, err := c.project(name)
+	if err != nil {
+		return "", nil, err
+	}
+	agent, err := c.agent(ctx, project)
+	if err != nil {
+		return "", nil, err
+	}
+	return project, agent, nil
+}
+
 // Close releases the agents' clients.
 func (c *Client) Close() error {
 	c.mu.Lock()
@@ -290,11 +303,7 @@ func (c *Client) send(ctx context.Context, project, chat, text string) (Turn, er
 	if strings.TrimSpace(text) == "" {
 		return Turn{}, errors.New("the message has no text: pass the text to send")
 	}
-	project, err := c.project(project)
-	if err != nil {
-		return Turn{}, err
-	}
-	agent, err := c.agent(ctx, project)
+	project, agent, err := c.projectAgent(ctx, project)
 	if err != nil {
 		return Turn{}, err
 	}
@@ -316,11 +325,7 @@ func (c *Client) send(ctx context.Context, project, chat, text string) (Turn, er
 
 // Get reads a turn.
 func (c *Client) Get(ctx context.Context, project, turn string) (Turn, error) {
-	project, err := c.project(project)
-	if err != nil {
-		return Turn{}, err
-	}
-	agent, err := c.agent(ctx, project)
+	project, agent, err := c.projectAgent(ctx, project)
 	if err != nil {
 		return Turn{}, err
 	}
@@ -334,11 +339,7 @@ func (c *Client) Get(ctx context.Context, project, turn string) (Turn, error) {
 // Cancel stops a running turn, which is the chat's stop. The chat stays
 // open and takes further messages.
 func (c *Client) Cancel(ctx context.Context, project, turn string) (Turn, error) {
-	project, err := c.project(project)
-	if err != nil {
-		return Turn{}, err
-	}
-	agent, err := c.agent(ctx, project)
+	project, agent, err := c.projectAgent(ctx, project)
 	if err != nil {
 		return Turn{}, err
 	}
@@ -380,11 +381,7 @@ type TurnList struct {
 // List lists the turns of a chat, or the latest turn of each chat in a
 // project.
 func (c *Client) List(ctx context.Context, request ListRequest) (TurnList, error) {
-	project, err := c.project(request.Project)
-	if err != nil {
-		return TurnList{}, err
-	}
-	agent, err := c.agent(ctx, project)
+	project, agent, err := c.projectAgent(ctx, request.Project)
 	if err != nil {
 		return TurnList{}, err
 	}
@@ -425,11 +422,7 @@ func (c *Client) Wait(ctx context.Context, project string, turns []string, timeo
 	if len(turns) == 0 {
 		return Waited{}, errors.New("no turns named: pass the turn IDs that chat_start or chat_send returned")
 	}
-	project, err := c.project(project)
-	if err != nil {
-		return Waited{}, err
-	}
-	agent, err := c.agent(ctx, project)
+	project, agent, err := c.projectAgent(ctx, project)
 	if err != nil {
 		return Waited{}, err
 	}

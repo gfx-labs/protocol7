@@ -20,18 +20,25 @@ const toolServerID = "p7-tools"
 // which a server offered over ACP needs no initialize.
 const mcpProtocolVersion = "2026-07-28"
 
-// Tools are offered to the agent as an MCP server over the ACP connection.
-type Tools interface {
-	List() []domain.ToolSpec
+// Tools holds the MCP tools and permission callback a connection offers to
+// the agent. A zero value offers no tools and allows every permission request.
+type Tools struct {
+	// Specs are the tools offered to the agent as an MCP server over ACP.
+	Specs []domain.ToolSpec
 	// Call runs one tool. callID is the same when the shim sends a request
-	// again to a later connection, so a caller can run it once. The tools
-	// fill in the call's session.
-	Call(ctx context.Context, callID string, call domain.ToolCall) (domain.ToolResult, error)
+	// again to a later connection, so a caller can run it once. The callback
+	// fills in the call's session.
+	Call func(ctx context.Context, callID string, call domain.ToolCall) (domain.ToolResult, error)
+	// Decide answers the agent's permission requests. callID is the same when
+	// the shim sends the same request again to a later connection, so a caller
+	// can decide it once. The callback fills in the request's session. When
+	// nil, every request is allowed; an error is treated as a denial.
+	Decide func(ctx context.Context, callID string, request domain.PermissionRequest) (domain.PermissionDecision, error)
 }
 
 // mcpServers is what a session is opened or loaded with.
 func (c *Client) mcpServers() []acp.McpServer {
-	if c.tools == nil || len(c.tools.List()) == 0 {
+	if len(c.tools.Specs) == 0 || c.tools.Call == nil {
 		return []acp.McpServer{}
 	}
 	return []acp.McpServer{{Acp: &acp.McpServerAcpInline{Name: "p7", ServerId: toolServerID}}}
@@ -40,7 +47,7 @@ func (c *Client) mcpServers() []acp.McpServer {
 // UnstableMessageMcp answers one MCP request from the agent: tools/list,
 // tools/call or ping. Other methods are refused with MCP's method not found.
 func (a agentRequests) UnstableMessageMcp(ctx context.Context, request acp.UnstableMessageMcpRequest) (acp.UnstableMessageMcpResponse, error) {
-	if a.tools == nil || request.ServerId != toolServerID {
+	if len(a.tools.Specs) == 0 || a.tools.Call == nil || request.ServerId != toolServerID {
 		return acp.UnstableMessageMcpResponse{}, acp.NewInvalidParams(map[string]any{"error": fmt.Sprintf("no MCP server %q", request.ServerId)})
 	}
 	switch request.Method {
@@ -54,7 +61,7 @@ func (a agentRequests) UnstableMessageMcp(ctx context.Context, request acp.Unsta
 		}), nil
 	case "tools/list":
 		var tools []any
-		for _, spec := range a.tools.List() {
+		for _, spec := range a.tools.Specs {
 			schema := any(map[string]any{"type": "object"})
 			if len(spec.InputSchema) > 0 {
 				schema = jsontext.Value(spec.InputSchema)

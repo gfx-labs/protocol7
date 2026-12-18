@@ -2,16 +2,9 @@ package hooks
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"errors"
 	"log/slog"
-	"math/big"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -19,72 +12,11 @@ import (
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
-	"github.com/spiffe/go-spiffe/v2/bundle/x509bundle"
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
 	"github.com/spiffe/go-spiffe/v2/spiffetls/tlsconfig"
-	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
+
+	"github.com/gfx-labs/protocol7/pkg/internal/spiffetls/spiffetest"
 )
-
-// testCA issues SVIDs whose only SAN is a SPIFFE URI, like the cluster's.
-type testCA struct {
-	cert   *x509.Certificate
-	key    *ecdsa.PrivateKey
-	bundle *x509bundle.Bundle
-	serial int64
-}
-
-func newTestCA(t *testing.T, trustDomain spiffeid.TrustDomain) *testCA {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	template := &x509.Certificate{
-		SerialNumber:          big.NewInt(1),
-		Subject:               pkix.Name{},
-		URIs:                  []*url.URL{trustDomain.ID().URL()},
-		NotBefore:             time.Now().Add(-time.Minute),
-		NotAfter:              time.Now().Add(time.Hour),
-		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
-		BasicConstraintsValid: true,
-		IsCA:                  true,
-	}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cert, err := x509.ParseCertificate(der)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &testCA{cert: cert, key: key, bundle: x509bundle.FromX509Authorities(trustDomain, []*x509.Certificate{cert}), serial: 1}
-}
-
-func (ca *testCA) svid(t *testing.T, id spiffeid.ID) *x509svid.SVID {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ca.serial++
-	template := &x509.Certificate{
-		SerialNumber: big.NewInt(ca.serial),
-		URIs:         []*url.URL{id.URL()},
-		NotBefore:    time.Now().Add(-time.Minute),
-		NotAfter:     time.Now().Add(time.Hour),
-		KeyUsage:     x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
-	}
-	der, err := x509.CreateCertificate(rand.Reader, template, ca.cert, &key.PublicKey, ca.key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cert, err := x509.ParseCertificate(der)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &x509svid.SVID{ID: id, Certificates: []*x509.Certificate{cert}, PrivateKey: key}
-}
 
 // TestSubscribeWithSPIFFEIdentity checks that nats-server's TLSMap maps the
 // SPIFFE URI SAN to a user when the caller supplies the go-spiffe TLS config,
@@ -92,13 +24,13 @@ func (ca *testCA) svid(t *testing.T, id spiffeid.ID) *x509svid.SVID {
 // an unmapped SPIFFE ID is refused.
 func TestSubscribeWithSPIFFEIdentity(t *testing.T) {
 	trustDomain := spiffeid.RequireTrustDomainFromString("metal.test")
-	ca := newTestCA(t, trustDomain)
+	ca := spiffetest.New(t, trustDomain)
 	serverID := spiffeid.RequireFromPath(trustDomain, "/ns/webhooks/sa/webhooks")
 	tenantID := spiffeid.RequireFromPath(trustDomain, "/ns/p7-oku-review/sa/release")
 	strangerID := spiffeid.RequireFromPath(trustDomain, "/ns/p7-oku/sa/default")
 	const consumerName = "hooks-oku-review"
 
-	serverTLS := tlsconfig.MTLSServerConfig(ca.svid(t, serverID), ca.bundle, tlsconfig.AuthorizeMemberOf(trustDomain))
+	serverTLS := tlsconfig.MTLSServerConfig(ca.Issue(t, serverID), ca.Bundle, tlsconfig.AuthorizeMemberOf(trustDomain))
 	natsServer, err := server.NewServer(&server.Options{
 		Host:      "127.0.0.1",
 		Port:      -1,
@@ -132,7 +64,7 @@ func TestSubscribeWithSPIFFEIdentity(t *testing.T) {
 	url := natsServer.ClientURL()
 
 	clientTLS := func(id spiffeid.ID) *tls.Config {
-		config := tlsconfig.MTLSClientConfig(ca.svid(t, id), ca.bundle, tlsconfig.AuthorizeID(serverID))
+		config := tlsconfig.MTLSClientConfig(ca.Issue(t, id), ca.Bundle, tlsconfig.AuthorizeID(serverID))
 		config.MinVersion = tls.VersionTLS13
 		return config
 	}

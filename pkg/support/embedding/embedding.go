@@ -32,6 +32,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/gfx-labs/protocol7/pkg/internal/util"
 )
 
 // Settings are a command's flags for the embedding server. Embed them with
@@ -156,8 +158,8 @@ func (c *Client) Embed(ctx context.Context, texts ...string) ([]Vector, error) {
 // snippet is the start of an error body, for an error message.
 func snippet(data []byte) string {
 	text := strings.Join(strings.Fields(string(data)), " ")
-	if len(text) > 200 {
-		text = text[:200] + "..."
+	if truncated, ok := util.TruncateUTF8(text, 200); ok {
+		return truncated + "..."
 	}
 	return text
 }

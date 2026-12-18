@@ -15,6 +15,8 @@ import (
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+
+	"github.com/gfx-labs/protocol7/pkg/internal/util"
 )
 
 // ErrNotFound is returned for a key, digest or name that is not there.
@@ -173,25 +175,14 @@ func (d dirBlobs) Put(_ context.Context, key string, r io.Reader, size int64) er
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("put %s: the directory store cannot keep a name that is under another name: %w", key, err)
 	}
-	temp, err := os.CreateTemp(filepath.Dir(path), ".put-*")
+	data, err := io.ReadAll(io.LimitReader(r, size+1))
 	if err != nil {
 		return fmt.Errorf("put %s: %w", key, err)
 	}
-	defer os.Remove(temp.Name())
-	n, err := io.Copy(temp, r)
-	if err == nil && n != size {
-		err = fmt.Errorf("got %d bytes, want %d", n, size)
+	if int64(len(data)) != size {
+		return fmt.Errorf("put %s: got %d bytes, want %d", key, len(data), size)
 	}
-	if closeErr := temp.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Chmod(temp.Name(), 0o644)
-	}
-	if err == nil {
-		err = os.Rename(temp.Name(), path)
-	}
-	if err != nil {
+	if err := util.AtomicWrite(path, data, 0o644); err != nil {
 		return fmt.Errorf("put %s: %w", key, err)
 	}
 	return nil
@@ -235,7 +226,7 @@ func (d dirBlobs) List(_ context.Context, prefix string) ([]Info, error) {
 		if err != nil {
 			return err
 		}
-		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".put-") {
+		if entry.IsDir() || (strings.HasPrefix(entry.Name(), ".") && strings.Contains(entry.Name(), ".tmp-")) {
 			return nil
 		}
 		relative, err := filepath.Rel(d.root, path)

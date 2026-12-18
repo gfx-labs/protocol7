@@ -14,7 +14,6 @@ import (
 
 	"github.com/gfx-labs/protocol7/pkg/execution/artifact"
 	"github.com/gfx-labs/protocol7/pkg/execution/design"
-	"github.com/gfx-labs/protocol7/pkg/execution/kubeop"
 	"github.com/gfx-labs/protocol7/pkg/p7"
 	"github.com/gfx-labs/protocol7/pkg/p7/p7fx"
 )
@@ -96,8 +95,8 @@ func (f artifactFlags) store() (*artifact.Store, error) {
 
 // filesCommand serves the sessions' workspaces for design boards and renders
 // their screenshots. It runs beside the core worker, on the same machine or
-// in the same pod. With artifacts or the operator credential on, it also
-// serves those activities on the queue selfdev-artifacts-<host>.
+// in the same pod. With artifacts on, it also serves artifact activities on
+// the queue selfdev-artifacts-<host>.
 type filesCommand struct {
 	Listen   string `name:"listen" default:"127.0.0.1:8788" env:"SELFDEV_FILES_LISTEN" help:"Address the file server listens on. It has no authentication: whatever reaches it reads every session's workspace."`
 	StateDir string `name:"state-dir" required:"" env:"P7_STATE_DIR" help:"The core worker's state directory, as given to p7-worker --state-dir. Read for design boards, and written by artifact_get into a session's workspace."`
@@ -106,10 +105,7 @@ type filesCommand struct {
 	Temporal  temporalFlags `embed:""`
 	Host      string        `name:"host" env:"P7_HOST" help:"Machine this process runs beside, whose core worker's sessions it serves artifacts for. It polls the queue selfdev-artifacts-<host>. Default: the hostname."`
 	Artifacts artifactFlags `embed:""`
-	// OperatorCredentials makes this process place the operator credential
-	// (pkg/execution/kubeop) in a session's workspace, on the same queue.
-	OperatorCredentials bool   `name:"operator-credentials" env:"SELFDEV_OPERATOR_CREDENTIALS" help:"Poll the queue selfdev-artifacts-<host> to place the operator credential that the app's worker issued in a session's workspace, even with artifacts off."`
-	Chromium            string `name:"chromium" default:"chromium-headless-shell" env:"SELFDEV_CHROMIUM" help:"Headless Chromium command for screenshots. Empty turns screenshots off."`
+	Chromium  string        `name:"chromium" default:"chromium-headless-shell" env:"SELFDEV_CHROMIUM" help:"Headless Chromium command for screenshots. Empty turns screenshots off."`
 }
 
 func (c *filesCommand) options() (fx.Option, error) {
@@ -118,29 +114,25 @@ func (c *filesCommand) options() (fx.Option, error) {
 		fx.Supply(design.FilesConfig{Listen: c.Listen, StateDir: c.StateDir, Chromium: c.Chromium}),
 		filesModule,
 	)
-	artifacts := c.Artifacts.enabled()
-	if !artifacts && !c.OperatorCredentials {
+	if !c.Artifacts.enabled() {
 		return options, nil
 	}
 	host, err := hostName(c.Host)
 	if err != nil {
 		return nil, err
 	}
+	store, err := c.Artifacts.store()
+	if err != nil {
+		return nil, err
+	}
 	temporal := c.Temporal.config()
 	config := p7.WorkerConfig{TaskQueue: artifact.Queue(host), TemporalAddress: temporal.Address, TemporalNamespace: temporal.Namespace, TemporalSPIFFE: temporal.SPIFFE}
-	// One worker serves every activity of the queue.
-	options = fx.Options(options, fx.Supply(config), p7fx.Worker)
-	if c.OperatorCredentials {
-		options = fx.Options(options, fx.Supply(kubeop.Writer{StateDir: c.StateDir}), operatorWriterModule)
-	}
-	if artifacts {
-		store, err := c.Artifacts.store()
-		if err != nil {
-			return nil, err
-		}
-		options = fx.Options(options, fx.Supply(artifact.Activities{Store: store, StateDir: c.StateDir}), artifactWorkerModule)
-	}
-	return options, nil
+	return fx.Options(
+		options,
+		fx.Supply(config, artifact.Activities{Store: store, StateDir: c.StateDir}),
+		p7fx.Worker,
+		artifactWorkerModule,
+	), nil
 }
 
 func (c *filesCommand) Run(ctx context.Context, logger *slog.Logger) error {
@@ -167,14 +159,6 @@ var filesModule = fx.Module("files",
 		return files, nil
 	}),
 	fx.Invoke(func(*design.Files) {}),
-)
-
-// operatorWriterModule serves the placing of the operator credential on that
-// queue. It needs a kubeop.Writer.
-var operatorWriterModule = fx.Module("operator-writer",
-	fx.Invoke(func(worker *p7.Worker, writer kubeop.Writer) {
-		worker.RegisterActivity(kubeop.ActivityWrite, writer.Write)
-	}),
 )
 
 // artifactWorkerModule serves the artifact activities on the queue of this

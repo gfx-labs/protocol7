@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,7 +56,7 @@ func (f *Files) shoot(w http.ResponseWriter, r *http.Request) {
 	}
 	defer os.RemoveAll(scratch)
 	output := filepath.Join(scratch, "shot.jpeg")
-	page := f.self + "/sessions/" + url.PathEscape(r.PathValue("session")) + "/files/" + (&url.URL{Path: name}).EscapedPath()
+	page := fileURL(f.self, "files", r.PathValue("session"), name)
 
 	ctx, cancel := context.WithTimeout(r.Context(), shotTimeout)
 	defer cancel()

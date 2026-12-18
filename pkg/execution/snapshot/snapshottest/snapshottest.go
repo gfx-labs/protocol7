@@ -18,8 +18,13 @@ import (
 	"github.com/johannesboyne/gofakes3/backend/s3mem"
 )
 
-// Bucket is the one bucket of the server.
-const Bucket = "snapshots"
+const (
+	// Bucket is the one bucket created by Start.
+	Bucket = "snapshots"
+	// AccessKey and SecretKey are static credentials accepted by the fake server.
+	AccessKey = "test"
+	SecretKey = "test"
+)
 
 // Server is a running fake S3 server.
 type Server struct {
@@ -36,6 +41,20 @@ type Server struct {
 	ReadDelay atomic.Int64
 	// Requests counts the requests the server got.
 	Requests atomic.Int64
+}
+
+// Host returns the server's host:port without a URL scheme, as minio.New expects.
+func (s *Server) Host() string {
+	return strings.TrimPrefix(s.URL, "http://")
+}
+
+// Open starts a fake S3 server and sets AWS_ACCESS_KEY_ID and
+// AWS_SECRET_ACCESS_KEY for the duration of the test.
+func Open(t testing.TB) *Server {
+	t.Helper()
+	t.Setenv("AWS_ACCESS_KEY_ID", AccessKey)
+	t.Setenv("AWS_SECRET_ACCESS_KEY", SecretKey)
+	return Start(t)
 }
 
 // Start runs a server until the test ends.
@@ -58,6 +77,18 @@ func Start(t testing.TB) *Server {
 		if fake.FailCopy.Load() && r.Header.Get("X-Amz-Copy-Source") != "" {
 			http.Error(w, "the store went away", http.StatusInternalServerError)
 			return
+		}
+		if r.Method == http.MethodPut && r.ContentLength <= 0 && r.Header.Get("Content-Length") == "" && r.Header.Get("X-Amz-Copy-Source") == "" {
+			// minio-go sends zero-byte PUTs without Content-Length (chunked or
+			// omitted); MinIO and SeaweedFS accept them, whereas gofakes3
+			// requires an explicit Content-Length header.
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+			r.Header.Set("Content-Length", strconv.Itoa(len(body)))
 		}
 		if r.Header.Get("X-Amz-Content-Sha256") == "STREAMING-AWS4-HMAC-SHA256-PAYLOAD" && r.URL.Query().Has("partNumber") {
 			// Over plain HTTP the client sends a body in signed chunks, as
