@@ -129,6 +129,16 @@ func (r *Rooms) LastSeq(ctx context.Context) (uint64, error) {
 // starts at the first event. An event whose ID the reader has already passed
 // on, which the server stored twice after it forgot the ID, is dropped.
 func (r *Rooms) Read(ctx context.Context, rooms []string, after uint64, handle func(Entry) error) error {
+	return r.read(ctx, rooms, after, func(entry Entry, repeat bool) error {
+		if repeat {
+			return nil
+		}
+		return handle(entry)
+	})
+}
+
+// read is Read that also passes the events it would drop, marked as repeats.
+func (r *Rooms) read(ctx context.Context, rooms []string, after uint64, handle func(entry Entry, repeat bool) error) error {
 	if r.stream == nil {
 		return errRoomsNotConnected
 	}
@@ -175,13 +185,48 @@ func (r *Rooms) Read(ctx context.Context, rooms []string, after uint64, handle f
 			continue
 		}
 		id := message.Headers().Get(nats.MsgIdHdr)
-		if id != "" && !seen.add(id) {
-			continue
-		}
-		if err := handle(Entry{Seq: metadata.Sequence.Stream, ID: id, Data: message.Data()}); err != nil {
+		repeat := id != "" && !seen.add(id)
+		if err := handle(Entry{Seq: metadata.Sequence.Stream, ID: id, Data: message.Data()}, repeat); err != nil {
 			return err
 		}
 	}
+}
+
+// errScanned ends a Scan at the last event it set out to read.
+var errScanned = errors.New("scanned")
+
+// Scan calls handle for every event of one room that is in the stream now, in
+// order, and returns. Events published while it runs may or may not be passed.
+func (r *Rooms) Scan(ctx context.Context, room string, handle func(Entry) error) error {
+	if r.stream == nil {
+		return errRoomsNotConnected
+	}
+	if !validRoom(room) {
+		return fmt.Errorf("scan room: %q is not a room ID", room)
+	}
+	last, err := r.stream.GetLastMsgForSubject(ctx, RoomSubject(room))
+	if errors.Is(err, jetstream.ErrMsgNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("scan room %s: %w", room, err)
+	}
+	end := last.Sequence
+	err = r.read(ctx, []string{room}, 0, func(entry Entry, repeat bool) error {
+		if !repeat {
+			if err := handle(entry); err != nil {
+				return err
+			}
+		}
+		if entry.Seq >= end {
+			return errScanned
+		}
+		return nil
+	})
+	if errors.Is(err, errScanned) {
+		return nil
+	}
+	return err
 }
 
 // seen remembers the last IDs it was given.

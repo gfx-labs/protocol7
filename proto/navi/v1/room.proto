@@ -244,6 +244,10 @@ message Inbound {
   string credentials = 3;
   // idle_limit is the room's.
   google.protobuf.Duration idle_limit = 4;
+  // on_behalf_of is the login of the member whose identity the models and
+  // credentials are. It is the message's author, except for the copy that
+  // roots a fork, where it is whoever forked.
+  string on_behalf_of = 5;
 }
 
 // ThreadState is what a thread workflow keeps and what QueryThread returns.
@@ -278,6 +282,16 @@ message ThreadState {
   // credentials is the PDP profile of the turn that runs, which the agent's
   // tools use.
   string credentials = 18;
+}
+
+// Transcript is the messages of a thread up to one message, which a fork is
+// briefed with.
+message Transcript {
+  // before are the thread's messages before the message, oldest first,
+  // the last ones when there are many.
+  repeated RoomMessage before = 1;
+  // message is the message itself.
+  RoomMessage message = 2;
 }
 
 // RoomEvent is one change of a room, as it is in the stream. Its id is the

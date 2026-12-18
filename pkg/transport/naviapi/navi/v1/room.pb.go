@@ -1210,7 +1210,11 @@ type Inbound struct {
 	Models      []string `protobuf:"bytes,2,rep,name=models,proto3" json:"models,omitempty"`
 	Credentials string   `protobuf:"bytes,3,opt,name=credentials,proto3" json:"credentials,omitempty"`
 	// idle_limit is the room's.
-	IdleLimit     *durationpb.Duration `protobuf:"bytes,4,opt,name=idle_limit,json=idleLimit,proto3" json:"idle_limit,omitempty"`
+	IdleLimit *durationpb.Duration `protobuf:"bytes,4,opt,name=idle_limit,json=idleLimit,proto3" json:"idle_limit,omitempty"`
+	// on_behalf_of is the login of the member whose identity the models and
+	// credentials are. It is the message's author, except for the copy that
+	// roots a fork, where it is whoever forked.
+	OnBehalfOf    string `protobuf:"bytes,5,opt,name=on_behalf_of,json=onBehalfOf,proto3" json:"on_behalf_of,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1271,6 +1275,13 @@ func (x *Inbound) GetIdleLimit() *durationpb.Duration {
 		return x.IdleLimit
 	}
 	return nil
+}
+
+func (x *Inbound) GetOnBehalfOf() string {
+	if x != nil {
+		return x.OnBehalfOf
+	}
+	return ""
 }
 
 // ThreadState is what a thread workflow keeps and what QueryThread returns.
@@ -1466,6 +1477,63 @@ func (x *ThreadState) GetCredentials() string {
 	return ""
 }
 
+// Transcript is the messages of a thread up to one message, which a fork is
+// briefed with.
+type Transcript struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// before are the thread's messages before the message, oldest first,
+	// the last ones when there are many.
+	Before []*RoomMessage `protobuf:"bytes,1,rep,name=before,proto3" json:"before,omitempty"`
+	// message is the message itself.
+	Message       *RoomMessage `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Transcript) Reset() {
+	*x = Transcript{}
+	mi := &file_navi_v1_room_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Transcript) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Transcript) ProtoMessage() {}
+
+func (x *Transcript) ProtoReflect() protoreflect.Message {
+	mi := &file_navi_v1_room_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Transcript.ProtoReflect.Descriptor instead.
+func (*Transcript) Descriptor() ([]byte, []int) {
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *Transcript) GetBefore() []*RoomMessage {
+	if x != nil {
+		return x.Before
+	}
+	return nil
+}
+
+func (x *Transcript) GetMessage() *RoomMessage {
+	if x != nil {
+		return x.Message
+	}
+	return nil
+}
+
 // RoomEvent is one change of a room, as it is in the stream. Its id is the
 // publish message ID, so a retried publish is stored once, and a reader drops
 // an id it has applied.
@@ -1490,7 +1558,7 @@ type RoomEvent struct {
 
 func (x *RoomEvent) Reset() {
 	*x = RoomEvent{}
-	mi := &file_navi_v1_room_proto_msgTypes[16]
+	mi := &file_navi_v1_room_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1502,7 +1570,7 @@ func (x *RoomEvent) String() string {
 func (*RoomEvent) ProtoMessage() {}
 
 func (x *RoomEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[16]
+	mi := &file_navi_v1_room_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1515,7 +1583,7 @@ func (x *RoomEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoomEvent.ProtoReflect.Descriptor instead.
 func (*RoomEvent) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{16}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *RoomEvent) GetId() string {
@@ -1645,7 +1713,7 @@ type ThreadOpened struct {
 
 func (x *ThreadOpened) Reset() {
 	*x = ThreadOpened{}
-	mi := &file_navi_v1_room_proto_msgTypes[17]
+	mi := &file_navi_v1_room_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1657,7 +1725,7 @@ func (x *ThreadOpened) String() string {
 func (*ThreadOpened) ProtoMessage() {}
 
 func (x *ThreadOpened) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[17]
+	mi := &file_navi_v1_room_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1670,7 +1738,7 @@ func (x *ThreadOpened) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ThreadOpened.ProtoReflect.Descriptor instead.
 func (*ThreadOpened) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{17}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ThreadOpened) GetRoot() string {
@@ -1702,7 +1770,7 @@ type TurnStarted struct {
 
 func (x *TurnStarted) Reset() {
 	*x = TurnStarted{}
-	mi := &file_navi_v1_room_proto_msgTypes[18]
+	mi := &file_navi_v1_room_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1714,7 +1782,7 @@ func (x *TurnStarted) String() string {
 func (*TurnStarted) ProtoMessage() {}
 
 func (x *TurnStarted) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[18]
+	mi := &file_navi_v1_room_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1727,7 +1795,7 @@ func (x *TurnStarted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnStarted.ProtoReflect.Descriptor instead.
 func (*TurnStarted) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{18}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *TurnStarted) GetTurn() string {
@@ -1773,7 +1841,7 @@ type TurnEnded struct {
 
 func (x *TurnEnded) Reset() {
 	*x = TurnEnded{}
-	mi := &file_navi_v1_room_proto_msgTypes[19]
+	mi := &file_navi_v1_room_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1785,7 +1853,7 @@ func (x *TurnEnded) String() string {
 func (*TurnEnded) ProtoMessage() {}
 
 func (x *TurnEnded) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[19]
+	mi := &file_navi_v1_room_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1798,7 +1866,7 @@ func (x *TurnEnded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TurnEnded.ProtoReflect.Descriptor instead.
 func (*TurnEnded) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{19}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *TurnEnded) GetTurn() string {
@@ -1841,7 +1909,7 @@ type RoomChanged struct {
 
 func (x *RoomChanged) Reset() {
 	*x = RoomChanged{}
-	mi := &file_navi_v1_room_proto_msgTypes[20]
+	mi := &file_navi_v1_room_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1853,7 +1921,7 @@ func (x *RoomChanged) String() string {
 func (*RoomChanged) ProtoMessage() {}
 
 func (x *RoomChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[20]
+	mi := &file_navi_v1_room_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1866,7 +1934,7 @@ func (x *RoomChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RoomChanged.ProtoReflect.Descriptor instead.
 func (*RoomChanged) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{20}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *RoomChanged) GetName() string {
@@ -1910,7 +1978,7 @@ type CreateRoomRequest struct {
 
 func (x *CreateRoomRequest) Reset() {
 	*x = CreateRoomRequest{}
-	mi := &file_navi_v1_room_proto_msgTypes[21]
+	mi := &file_navi_v1_room_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1922,7 +1990,7 @@ func (x *CreateRoomRequest) String() string {
 func (*CreateRoomRequest) ProtoMessage() {}
 
 func (x *CreateRoomRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[21]
+	mi := &file_navi_v1_room_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1935,7 +2003,7 @@ func (x *CreateRoomRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRoomRequest.ProtoReflect.Descriptor instead.
 func (*CreateRoomRequest) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{21}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *CreateRoomRequest) GetProject() string {
@@ -1982,7 +2050,7 @@ type CreateRoomResponse struct {
 
 func (x *CreateRoomResponse) Reset() {
 	*x = CreateRoomResponse{}
-	mi := &file_navi_v1_room_proto_msgTypes[22]
+	mi := &file_navi_v1_room_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1994,7 +2062,7 @@ func (x *CreateRoomResponse) String() string {
 func (*CreateRoomResponse) ProtoMessage() {}
 
 func (x *CreateRoomResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[22]
+	mi := &file_navi_v1_room_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2007,7 +2075,7 @@ func (x *CreateRoomResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRoomResponse.ProtoReflect.Descriptor instead.
 func (*CreateRoomResponse) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{22}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *CreateRoomResponse) GetRoom() *RoomState {
@@ -2027,7 +2095,7 @@ type GetRoomRequest struct {
 
 func (x *GetRoomRequest) Reset() {
 	*x = GetRoomRequest{}
-	mi := &file_navi_v1_room_proto_msgTypes[23]
+	mi := &file_navi_v1_room_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2039,7 +2107,7 @@ func (x *GetRoomRequest) String() string {
 func (*GetRoomRequest) ProtoMessage() {}
 
 func (x *GetRoomRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[23]
+	mi := &file_navi_v1_room_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2052,7 +2120,7 @@ func (x *GetRoomRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRoomRequest.ProtoReflect.Descriptor instead.
 func (*GetRoomRequest) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{23}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *GetRoomRequest) GetProject() string {
@@ -2078,7 +2146,7 @@ type GetRoomResponse struct {
 
 func (x *GetRoomResponse) Reset() {
 	*x = GetRoomResponse{}
-	mi := &file_navi_v1_room_proto_msgTypes[24]
+	mi := &file_navi_v1_room_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2090,7 +2158,7 @@ func (x *GetRoomResponse) String() string {
 func (*GetRoomResponse) ProtoMessage() {}
 
 func (x *GetRoomResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[24]
+	mi := &file_navi_v1_room_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2103,7 +2171,7 @@ func (x *GetRoomResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRoomResponse.ProtoReflect.Descriptor instead.
 func (*GetRoomResponse) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{24}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *GetRoomResponse) GetRoom() *RoomState {
@@ -2122,7 +2190,7 @@ type ListRoomsRequest struct {
 
 func (x *ListRoomsRequest) Reset() {
 	*x = ListRoomsRequest{}
-	mi := &file_navi_v1_room_proto_msgTypes[25]
+	mi := &file_navi_v1_room_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2134,7 +2202,7 @@ func (x *ListRoomsRequest) String() string {
 func (*ListRoomsRequest) ProtoMessage() {}
 
 func (x *ListRoomsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[25]
+	mi := &file_navi_v1_room_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2147,7 +2215,7 @@ func (x *ListRoomsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRoomsRequest.ProtoReflect.Descriptor instead.
 func (*ListRoomsRequest) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{25}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ListRoomsRequest) GetProject() string {
@@ -2166,7 +2234,7 @@ type ListRoomsResponse struct {
 
 func (x *ListRoomsResponse) Reset() {
 	*x = ListRoomsResponse{}
-	mi := &file_navi_v1_room_proto_msgTypes[26]
+	mi := &file_navi_v1_room_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2178,7 +2246,7 @@ func (x *ListRoomsResponse) String() string {
 func (*ListRoomsResponse) ProtoMessage() {}
 
 func (x *ListRoomsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[26]
+	mi := &file_navi_v1_room_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2191,7 +2259,7 @@ func (x *ListRoomsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRoomsResponse.ProtoReflect.Descriptor instead.
 func (*ListRoomsResponse) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{26}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ListRoomsResponse) GetRooms() []*RoomState {
@@ -2223,7 +2291,7 @@ type UpdateRoomRequest struct {
 
 func (x *UpdateRoomRequest) Reset() {
 	*x = UpdateRoomRequest{}
-	mi := &file_navi_v1_room_proto_msgTypes[27]
+	mi := &file_navi_v1_room_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2235,7 +2303,7 @@ func (x *UpdateRoomRequest) String() string {
 func (*UpdateRoomRequest) ProtoMessage() {}
 
 func (x *UpdateRoomRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[27]
+	mi := &file_navi_v1_room_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2248,7 +2316,7 @@ func (x *UpdateRoomRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRoomRequest.ProtoReflect.Descriptor instead.
 func (*UpdateRoomRequest) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{27}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *UpdateRoomRequest) GetProject() string {
@@ -2323,7 +2391,7 @@ type UpdateRoomResponse struct {
 
 func (x *UpdateRoomResponse) Reset() {
 	*x = UpdateRoomResponse{}
-	mi := &file_navi_v1_room_proto_msgTypes[28]
+	mi := &file_navi_v1_room_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2335,7 +2403,7 @@ func (x *UpdateRoomResponse) String() string {
 func (*UpdateRoomResponse) ProtoMessage() {}
 
 func (x *UpdateRoomResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[28]
+	mi := &file_navi_v1_room_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2348,7 +2416,7 @@ func (x *UpdateRoomResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRoomResponse.ProtoReflect.Descriptor instead.
 func (*UpdateRoomResponse) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{28}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *UpdateRoomResponse) GetRoom() *RoomState {
@@ -2379,7 +2447,7 @@ type PostMessageRequest struct {
 
 func (x *PostMessageRequest) Reset() {
 	*x = PostMessageRequest{}
-	mi := &file_navi_v1_room_proto_msgTypes[29]
+	mi := &file_navi_v1_room_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2391,7 +2459,7 @@ func (x *PostMessageRequest) String() string {
 func (*PostMessageRequest) ProtoMessage() {}
 
 func (x *PostMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[29]
+	mi := &file_navi_v1_room_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2404,7 +2472,7 @@ func (x *PostMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PostMessageRequest.ProtoReflect.Descriptor instead.
 func (*PostMessageRequest) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{29}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *PostMessageRequest) GetProject() string {
@@ -2473,7 +2541,7 @@ type PostMessageResponse struct {
 
 func (x *PostMessageResponse) Reset() {
 	*x = PostMessageResponse{}
-	mi := &file_navi_v1_room_proto_msgTypes[30]
+	mi := &file_navi_v1_room_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2485,7 +2553,7 @@ func (x *PostMessageResponse) String() string {
 func (*PostMessageResponse) ProtoMessage() {}
 
 func (x *PostMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[30]
+	mi := &file_navi_v1_room_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2498,7 +2566,7 @@ func (x *PostMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PostMessageResponse.ProtoReflect.Descriptor instead.
 func (*PostMessageResponse) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{30}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *PostMessageResponse) GetThread() string {
@@ -2529,7 +2597,7 @@ type EditMessageRequest struct {
 
 func (x *EditMessageRequest) Reset() {
 	*x = EditMessageRequest{}
-	mi := &file_navi_v1_room_proto_msgTypes[31]
+	mi := &file_navi_v1_room_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2541,7 +2609,7 @@ func (x *EditMessageRequest) String() string {
 func (*EditMessageRequest) ProtoMessage() {}
 
 func (x *EditMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[31]
+	mi := &file_navi_v1_room_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2554,7 +2622,7 @@ func (x *EditMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EditMessageRequest.ProtoReflect.Descriptor instead.
 func (*EditMessageRequest) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{31}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *EditMessageRequest) GetProject() string {
@@ -2607,7 +2675,7 @@ type EditMessageResponse struct {
 
 func (x *EditMessageResponse) Reset() {
 	*x = EditMessageResponse{}
-	mi := &file_navi_v1_room_proto_msgTypes[32]
+	mi := &file_navi_v1_room_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2619,7 +2687,7 @@ func (x *EditMessageResponse) String() string {
 func (*EditMessageResponse) ProtoMessage() {}
 
 func (x *EditMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[32]
+	mi := &file_navi_v1_room_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2632,7 +2700,7 @@ func (x *EditMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EditMessageResponse.ProtoReflect.Descriptor instead.
 func (*EditMessageResponse) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{32}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{33}
 }
 
 type DeleteMessageRequest struct {
@@ -2648,7 +2716,7 @@ type DeleteMessageRequest struct {
 
 func (x *DeleteMessageRequest) Reset() {
 	*x = DeleteMessageRequest{}
-	mi := &file_navi_v1_room_proto_msgTypes[33]
+	mi := &file_navi_v1_room_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2660,7 +2728,7 @@ func (x *DeleteMessageRequest) String() string {
 func (*DeleteMessageRequest) ProtoMessage() {}
 
 func (x *DeleteMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[33]
+	mi := &file_navi_v1_room_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2673,7 +2741,7 @@ func (x *DeleteMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteMessageRequest.ProtoReflect.Descriptor instead.
 func (*DeleteMessageRequest) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{33}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *DeleteMessageRequest) GetProject() string {
@@ -2719,7 +2787,7 @@ type DeleteMessageResponse struct {
 
 func (x *DeleteMessageResponse) Reset() {
 	*x = DeleteMessageResponse{}
-	mi := &file_navi_v1_room_proto_msgTypes[34]
+	mi := &file_navi_v1_room_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2731,7 +2799,7 @@ func (x *DeleteMessageResponse) String() string {
 func (*DeleteMessageResponse) ProtoMessage() {}
 
 func (x *DeleteMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[34]
+	mi := &file_navi_v1_room_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2744,7 +2812,7 @@ func (x *DeleteMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteMessageResponse.ProtoReflect.Descriptor instead.
 func (*DeleteMessageResponse) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{34}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{35}
 }
 
 type ForkThreadRequest struct {
@@ -2766,7 +2834,7 @@ type ForkThreadRequest struct {
 
 func (x *ForkThreadRequest) Reset() {
 	*x = ForkThreadRequest{}
-	mi := &file_navi_v1_room_proto_msgTypes[35]
+	mi := &file_navi_v1_room_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2778,7 +2846,7 @@ func (x *ForkThreadRequest) String() string {
 func (*ForkThreadRequest) ProtoMessage() {}
 
 func (x *ForkThreadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[35]
+	mi := &file_navi_v1_room_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2791,7 +2859,7 @@ func (x *ForkThreadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForkThreadRequest.ProtoReflect.Descriptor instead.
 func (*ForkThreadRequest) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{35}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ForkThreadRequest) GetProject() string {
@@ -2854,7 +2922,7 @@ type ForkThreadResponse struct {
 
 func (x *ForkThreadResponse) Reset() {
 	*x = ForkThreadResponse{}
-	mi := &file_navi_v1_room_proto_msgTypes[36]
+	mi := &file_navi_v1_room_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2866,7 +2934,7 @@ func (x *ForkThreadResponse) String() string {
 func (*ForkThreadResponse) ProtoMessage() {}
 
 func (x *ForkThreadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[36]
+	mi := &file_navi_v1_room_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2879,7 +2947,7 @@ func (x *ForkThreadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForkThreadResponse.ProtoReflect.Descriptor instead.
 func (*ForkThreadResponse) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{36}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ForkThreadResponse) GetThread() string {
@@ -2910,7 +2978,7 @@ type StopTurnRequest struct {
 
 func (x *StopTurnRequest) Reset() {
 	*x = StopTurnRequest{}
-	mi := &file_navi_v1_room_proto_msgTypes[37]
+	mi := &file_navi_v1_room_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2922,7 +2990,7 @@ func (x *StopTurnRequest) String() string {
 func (*StopTurnRequest) ProtoMessage() {}
 
 func (x *StopTurnRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[37]
+	mi := &file_navi_v1_room_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2935,7 +3003,7 @@ func (x *StopTurnRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopTurnRequest.ProtoReflect.Descriptor instead.
 func (*StopTurnRequest) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{37}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *StopTurnRequest) GetProject() string {
@@ -2981,7 +3049,7 @@ type StopTurnResponse struct {
 
 func (x *StopTurnResponse) Reset() {
 	*x = StopTurnResponse{}
-	mi := &file_navi_v1_room_proto_msgTypes[38]
+	mi := &file_navi_v1_room_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2993,7 +3061,7 @@ func (x *StopTurnResponse) String() string {
 func (*StopTurnResponse) ProtoMessage() {}
 
 func (x *StopTurnResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[38]
+	mi := &file_navi_v1_room_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3006,7 +3074,7 @@ func (x *StopTurnResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopTurnResponse.ProtoReflect.Descriptor instead.
 func (*StopTurnResponse) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{38}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{39}
 }
 
 type ListMessagesRequest struct {
@@ -3023,7 +3091,7 @@ type ListMessagesRequest struct {
 
 func (x *ListMessagesRequest) Reset() {
 	*x = ListMessagesRequest{}
-	mi := &file_navi_v1_room_proto_msgTypes[39]
+	mi := &file_navi_v1_room_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3035,7 +3103,7 @@ func (x *ListMessagesRequest) String() string {
 func (*ListMessagesRequest) ProtoMessage() {}
 
 func (x *ListMessagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[39]
+	mi := &file_navi_v1_room_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3048,7 +3116,7 @@ func (x *ListMessagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMessagesRequest.ProtoReflect.Descriptor instead.
 func (*ListMessagesRequest) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{39}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ListMessagesRequest) GetProject() string {
@@ -3097,7 +3165,7 @@ type ListMessagesResponse struct {
 
 func (x *ListMessagesResponse) Reset() {
 	*x = ListMessagesResponse{}
-	mi := &file_navi_v1_room_proto_msgTypes[40]
+	mi := &file_navi_v1_room_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3109,7 +3177,7 @@ func (x *ListMessagesResponse) String() string {
 func (*ListMessagesResponse) ProtoMessage() {}
 
 func (x *ListMessagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[40]
+	mi := &file_navi_v1_room_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3122,7 +3190,7 @@ func (x *ListMessagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMessagesResponse.ProtoReflect.Descriptor instead.
 func (*ListMessagesResponse) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{40}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *ListMessagesResponse) GetMessages() []*RoomMessage {
@@ -3152,7 +3220,7 @@ type FeedRequest struct {
 
 func (x *FeedRequest) Reset() {
 	*x = FeedRequest{}
-	mi := &file_navi_v1_room_proto_msgTypes[41]
+	mi := &file_navi_v1_room_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3164,7 +3232,7 @@ func (x *FeedRequest) String() string {
 func (*FeedRequest) ProtoMessage() {}
 
 func (x *FeedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[41]
+	mi := &file_navi_v1_room_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3177,7 +3245,7 @@ func (x *FeedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeedRequest.ProtoReflect.Descriptor instead.
 func (*FeedRequest) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{41}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *FeedRequest) GetProject() string {
@@ -3214,7 +3282,7 @@ type FeedResponse struct {
 
 func (x *FeedResponse) Reset() {
 	*x = FeedResponse{}
-	mi := &file_navi_v1_room_proto_msgTypes[42]
+	mi := &file_navi_v1_room_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3226,7 +3294,7 @@ func (x *FeedResponse) String() string {
 func (*FeedResponse) ProtoMessage() {}
 
 func (x *FeedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[42]
+	mi := &file_navi_v1_room_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3239,7 +3307,7 @@ func (x *FeedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeedResponse.ProtoReflect.Descriptor instead.
 func (*FeedResponse) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{42}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *FeedResponse) GetUpdate() isFeedResponse_Update {
@@ -3295,7 +3363,7 @@ type FeedEntry struct {
 
 func (x *FeedEntry) Reset() {
 	*x = FeedEntry{}
-	mi := &file_navi_v1_room_proto_msgTypes[43]
+	mi := &file_navi_v1_room_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3307,7 +3375,7 @@ func (x *FeedEntry) String() string {
 func (*FeedEntry) ProtoMessage() {}
 
 func (x *FeedEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_navi_v1_room_proto_msgTypes[43]
+	mi := &file_navi_v1_room_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3320,7 +3388,7 @@ func (x *FeedEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeedEntry.ProtoReflect.Descriptor instead.
 func (*FeedEntry) Descriptor() ([]byte, []int) {
-	return file_navi_v1_room_proto_rawDescGZIP(), []int{43}
+	return file_navi_v1_room_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *FeedEntry) GetSeq() uint64 {
@@ -3423,13 +3491,15 @@ const file_navi_v1_room_proto_rawDesc = "" +
 	"\bbindings\x18\x06 \x03(\v2\x10.navi.v1.BindingR\bbindings\x12,\n" +
 	"\athreads\x18\a \x03(\v2\x12.navi.v1.ThreadRefR\athreads\x12(\n" +
 	"\x06recent\x18\b \x03(\v2\x10.navi.v1.ReceiptR\x06recent\x124\n" +
-	"\acreated\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\acreated\"\xad\x01\n" +
+	"\acreated\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\acreated\"\xcf\x01\n" +
 	"\aInbound\x12.\n" +
 	"\amessage\x18\x01 \x01(\v2\x14.navi.v1.RoomMessageR\amessage\x12\x16\n" +
 	"\x06models\x18\x02 \x03(\tR\x06models\x12 \n" +
 	"\vcredentials\x18\x03 \x01(\tR\vcredentials\x128\n" +
 	"\n" +
-	"idle_limit\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\tidleLimit\"\x88\x05\n" +
+	"idle_limit\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\tidleLimit\x12 \n" +
+	"\fon_behalf_of\x18\x05 \x01(\tR\n" +
+	"onBehalfOf\"\x88\x05\n" +
 	"\vThreadState\x12\x12\n" +
 	"\x04room\x18\x01 \x01(\tR\x04room\x12\x18\n" +
 	"\aproject\x18\x02 \x01(\tR\aproject\x12\x0e\n" +
@@ -3456,7 +3526,11 @@ const file_navi_v1_room_proto_rawDesc = "" +
 	"\n" +
 	"recoveries\x18\x11 \x01(\x05R\n" +
 	"recoveries\x12 \n" +
-	"\vcredentials\x18\x12 \x01(\tR\vcredentials\"\xa8\x03\n" +
+	"\vcredentials\x18\x12 \x01(\tR\vcredentials\"j\n" +
+	"\n" +
+	"Transcript\x12,\n" +
+	"\x06before\x18\x01 \x03(\v2\x14.navi.v1.RoomMessageR\x06before\x12.\n" +
+	"\amessage\x18\x02 \x01(\v2\x14.navi.v1.RoomMessageR\amessage\"\xa8\x03\n" +
 	"\tRoomEvent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04room\x18\x02 \x01(\tR\x04room\x12\x16\n" +
@@ -3626,7 +3700,7 @@ func file_navi_v1_room_proto_rawDescGZIP() []byte {
 }
 
 var file_navi_v1_room_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_navi_v1_room_proto_msgTypes = make([]protoimpl.MessageInfo, 45)
+var file_navi_v1_room_proto_msgTypes = make([]protoimpl.MessageInfo, 46)
 var file_navi_v1_room_proto_goTypes = []any{
 	(Role)(0),                     // 0: navi.v1.Role
 	(AuthorKind)(0),               // 1: navi.v1.AuthorKind
@@ -3646,45 +3720,46 @@ var file_navi_v1_room_proto_goTypes = []any{
 	(*RoomState)(nil),             // 15: navi.v1.RoomState
 	(*Inbound)(nil),               // 16: navi.v1.Inbound
 	(*ThreadState)(nil),           // 17: navi.v1.ThreadState
-	(*RoomEvent)(nil),             // 18: navi.v1.RoomEvent
-	(*ThreadOpened)(nil),          // 19: navi.v1.ThreadOpened
-	(*TurnStarted)(nil),           // 20: navi.v1.TurnStarted
-	(*TurnEnded)(nil),             // 21: navi.v1.TurnEnded
-	(*RoomChanged)(nil),           // 22: navi.v1.RoomChanged
-	(*CreateRoomRequest)(nil),     // 23: navi.v1.CreateRoomRequest
-	(*CreateRoomResponse)(nil),    // 24: navi.v1.CreateRoomResponse
-	(*GetRoomRequest)(nil),        // 25: navi.v1.GetRoomRequest
-	(*GetRoomResponse)(nil),       // 26: navi.v1.GetRoomResponse
-	(*ListRoomsRequest)(nil),      // 27: navi.v1.ListRoomsRequest
-	(*ListRoomsResponse)(nil),     // 28: navi.v1.ListRoomsResponse
-	(*UpdateRoomRequest)(nil),     // 29: navi.v1.UpdateRoomRequest
-	(*UpdateRoomResponse)(nil),    // 30: navi.v1.UpdateRoomResponse
-	(*PostMessageRequest)(nil),    // 31: navi.v1.PostMessageRequest
-	(*PostMessageResponse)(nil),   // 32: navi.v1.PostMessageResponse
-	(*EditMessageRequest)(nil),    // 33: navi.v1.EditMessageRequest
-	(*EditMessageResponse)(nil),   // 34: navi.v1.EditMessageResponse
-	(*DeleteMessageRequest)(nil),  // 35: navi.v1.DeleteMessageRequest
-	(*DeleteMessageResponse)(nil), // 36: navi.v1.DeleteMessageResponse
-	(*ForkThreadRequest)(nil),     // 37: navi.v1.ForkThreadRequest
-	(*ForkThreadResponse)(nil),    // 38: navi.v1.ForkThreadResponse
-	(*StopTurnRequest)(nil),       // 39: navi.v1.StopTurnRequest
-	(*StopTurnResponse)(nil),      // 40: navi.v1.StopTurnResponse
-	(*ListMessagesRequest)(nil),   // 41: navi.v1.ListMessagesRequest
-	(*ListMessagesResponse)(nil),  // 42: navi.v1.ListMessagesResponse
-	(*FeedRequest)(nil),           // 43: navi.v1.FeedRequest
-	(*FeedResponse)(nil),          // 44: navi.v1.FeedResponse
-	(*FeedEntry)(nil),             // 45: navi.v1.FeedEntry
-	nil,                           // 46: navi.v1.Member.AccountsEntry
-	(*durationpb.Duration)(nil),   // 47: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil), // 48: google.protobuf.Timestamp
-	(*Session)(nil),               // 49: navi.v1.Session
-	(*Exchange)(nil),              // 50: navi.v1.Exchange
-	(*Ping)(nil),                  // 51: navi.v1.Ping
+	(*Transcript)(nil),            // 18: navi.v1.Transcript
+	(*RoomEvent)(nil),             // 19: navi.v1.RoomEvent
+	(*ThreadOpened)(nil),          // 20: navi.v1.ThreadOpened
+	(*TurnStarted)(nil),           // 21: navi.v1.TurnStarted
+	(*TurnEnded)(nil),             // 22: navi.v1.TurnEnded
+	(*RoomChanged)(nil),           // 23: navi.v1.RoomChanged
+	(*CreateRoomRequest)(nil),     // 24: navi.v1.CreateRoomRequest
+	(*CreateRoomResponse)(nil),    // 25: navi.v1.CreateRoomResponse
+	(*GetRoomRequest)(nil),        // 26: navi.v1.GetRoomRequest
+	(*GetRoomResponse)(nil),       // 27: navi.v1.GetRoomResponse
+	(*ListRoomsRequest)(nil),      // 28: navi.v1.ListRoomsRequest
+	(*ListRoomsResponse)(nil),     // 29: navi.v1.ListRoomsResponse
+	(*UpdateRoomRequest)(nil),     // 30: navi.v1.UpdateRoomRequest
+	(*UpdateRoomResponse)(nil),    // 31: navi.v1.UpdateRoomResponse
+	(*PostMessageRequest)(nil),    // 32: navi.v1.PostMessageRequest
+	(*PostMessageResponse)(nil),   // 33: navi.v1.PostMessageResponse
+	(*EditMessageRequest)(nil),    // 34: navi.v1.EditMessageRequest
+	(*EditMessageResponse)(nil),   // 35: navi.v1.EditMessageResponse
+	(*DeleteMessageRequest)(nil),  // 36: navi.v1.DeleteMessageRequest
+	(*DeleteMessageResponse)(nil), // 37: navi.v1.DeleteMessageResponse
+	(*ForkThreadRequest)(nil),     // 38: navi.v1.ForkThreadRequest
+	(*ForkThreadResponse)(nil),    // 39: navi.v1.ForkThreadResponse
+	(*StopTurnRequest)(nil),       // 40: navi.v1.StopTurnRequest
+	(*StopTurnResponse)(nil),      // 41: navi.v1.StopTurnResponse
+	(*ListMessagesRequest)(nil),   // 42: navi.v1.ListMessagesRequest
+	(*ListMessagesResponse)(nil),  // 43: navi.v1.ListMessagesResponse
+	(*FeedRequest)(nil),           // 44: navi.v1.FeedRequest
+	(*FeedResponse)(nil),          // 45: navi.v1.FeedResponse
+	(*FeedEntry)(nil),             // 46: navi.v1.FeedEntry
+	nil,                           // 47: navi.v1.Member.AccountsEntry
+	(*durationpb.Duration)(nil),   // 48: google.protobuf.Duration
+	(*timestamppb.Timestamp)(nil), // 49: google.protobuf.Timestamp
+	(*Session)(nil),               // 50: navi.v1.Session
+	(*Exchange)(nil),              // 51: navi.v1.Exchange
+	(*Ping)(nil),                  // 52: navi.v1.Ping
 }
 var file_navi_v1_room_proto_depIdxs = []int32{
 	0,  // 0: navi.v1.Member.role:type_name -> navi.v1.Role
-	46, // 1: navi.v1.Member.accounts:type_name -> navi.v1.Member.AccountsEntry
-	47, // 2: navi.v1.RoomSettings.idle_limit:type_name -> google.protobuf.Duration
+	47, // 1: navi.v1.Member.accounts:type_name -> navi.v1.Member.AccountsEntry
+	48, // 2: navi.v1.RoomSettings.idle_limit:type_name -> google.protobuf.Duration
 	1,  // 3: navi.v1.Author.kind:type_name -> navi.v1.AuthorKind
 	7,  // 4: navi.v1.Part.mention:type_name -> navi.v1.Mention
 	8,  // 5: navi.v1.Part.attachment:type_name -> navi.v1.Attachment
@@ -3692,86 +3767,88 @@ var file_navi_v1_room_proto_depIdxs = []int32{
 	5,  // 7: navi.v1.RoomMessage.author:type_name -> navi.v1.Author
 	6,  // 8: navi.v1.RoomMessage.parts:type_name -> navi.v1.Part
 	10, // 9: navi.v1.RoomMessage.external:type_name -> navi.v1.ExternalRef
-	48, // 10: navi.v1.RoomMessage.time:type_name -> google.protobuf.Timestamp
+	49, // 10: navi.v1.RoomMessage.time:type_name -> google.protobuf.Timestamp
 	12, // 11: navi.v1.ThreadRef.forked_from:type_name -> navi.v1.ThreadOrigin
-	48, // 12: navi.v1.ThreadRef.created:type_name -> google.protobuf.Timestamp
+	49, // 12: navi.v1.ThreadRef.created:type_name -> google.protobuf.Timestamp
 	4,  // 13: navi.v1.RoomState.settings:type_name -> navi.v1.RoomSettings
 	2,  // 14: navi.v1.RoomState.members:type_name -> navi.v1.Member
 	3,  // 15: navi.v1.RoomState.bindings:type_name -> navi.v1.Binding
 	13, // 16: navi.v1.RoomState.threads:type_name -> navi.v1.ThreadRef
 	14, // 17: navi.v1.RoomState.recent:type_name -> navi.v1.Receipt
-	48, // 18: navi.v1.RoomState.created:type_name -> google.protobuf.Timestamp
+	49, // 18: navi.v1.RoomState.created:type_name -> google.protobuf.Timestamp
 	11, // 19: navi.v1.Inbound.message:type_name -> navi.v1.RoomMessage
-	47, // 20: navi.v1.Inbound.idle_limit:type_name -> google.protobuf.Duration
+	48, // 20: navi.v1.Inbound.idle_limit:type_name -> google.protobuf.Duration
 	12, // 21: navi.v1.ThreadState.forked_from:type_name -> navi.v1.ThreadOrigin
 	16, // 22: navi.v1.ThreadState.queue:type_name -> navi.v1.Inbound
-	49, // 23: navi.v1.ThreadState.session:type_name -> navi.v1.Session
-	50, // 24: navi.v1.ThreadState.history:type_name -> navi.v1.Exchange
+	50, // 23: navi.v1.ThreadState.session:type_name -> navi.v1.Session
+	51, // 24: navi.v1.ThreadState.history:type_name -> navi.v1.Exchange
 	11, // 25: navi.v1.ThreadState.transcript:type_name -> navi.v1.RoomMessage
-	48, // 26: navi.v1.ThreadState.last_active:type_name -> google.protobuf.Timestamp
-	47, // 27: navi.v1.ThreadState.idle_limit:type_name -> google.protobuf.Duration
-	48, // 28: navi.v1.RoomEvent.time:type_name -> google.protobuf.Timestamp
-	11, // 29: navi.v1.RoomEvent.message_posted:type_name -> navi.v1.RoomMessage
-	19, // 30: navi.v1.RoomEvent.thread_opened:type_name -> navi.v1.ThreadOpened
-	20, // 31: navi.v1.RoomEvent.turn_started:type_name -> navi.v1.TurnStarted
-	21, // 32: navi.v1.RoomEvent.turn_ended:type_name -> navi.v1.TurnEnded
-	22, // 33: navi.v1.RoomEvent.room_changed:type_name -> navi.v1.RoomChanged
-	12, // 34: navi.v1.ThreadOpened.forked_from:type_name -> navi.v1.ThreadOrigin
-	4,  // 35: navi.v1.RoomChanged.settings:type_name -> navi.v1.RoomSettings
-	2,  // 36: navi.v1.RoomChanged.members:type_name -> navi.v1.Member
-	3,  // 37: navi.v1.RoomChanged.bindings:type_name -> navi.v1.Binding
-	4,  // 38: navi.v1.CreateRoomRequest.settings:type_name -> navi.v1.RoomSettings
-	2,  // 39: navi.v1.CreateRoomRequest.members:type_name -> navi.v1.Member
-	3,  // 40: navi.v1.CreateRoomRequest.bindings:type_name -> navi.v1.Binding
-	15, // 41: navi.v1.CreateRoomResponse.room:type_name -> navi.v1.RoomState
-	15, // 42: navi.v1.GetRoomResponse.room:type_name -> navi.v1.RoomState
-	15, // 43: navi.v1.ListRoomsResponse.rooms:type_name -> navi.v1.RoomState
-	5,  // 44: navi.v1.UpdateRoomRequest.by:type_name -> navi.v1.Author
-	4,  // 45: navi.v1.UpdateRoomRequest.settings:type_name -> navi.v1.RoomSettings
-	2,  // 46: navi.v1.UpdateRoomRequest.upsert_members:type_name -> navi.v1.Member
-	3,  // 47: navi.v1.UpdateRoomRequest.add_bindings:type_name -> navi.v1.Binding
-	3,  // 48: navi.v1.UpdateRoomRequest.remove_bindings:type_name -> navi.v1.Binding
-	15, // 49: navi.v1.UpdateRoomResponse.room:type_name -> navi.v1.RoomState
-	5,  // 50: navi.v1.PostMessageRequest.author:type_name -> navi.v1.Author
-	6,  // 51: navi.v1.PostMessageRequest.parts:type_name -> navi.v1.Part
-	10, // 52: navi.v1.PostMessageRequest.external:type_name -> navi.v1.ExternalRef
-	5,  // 53: navi.v1.EditMessageRequest.author:type_name -> navi.v1.Author
-	6,  // 54: navi.v1.EditMessageRequest.parts:type_name -> navi.v1.Part
-	5,  // 55: navi.v1.DeleteMessageRequest.author:type_name -> navi.v1.Author
-	5,  // 56: navi.v1.ForkThreadRequest.author:type_name -> navi.v1.Author
-	6,  // 57: navi.v1.ForkThreadRequest.parts:type_name -> navi.v1.Part
-	5,  // 58: navi.v1.StopTurnRequest.by:type_name -> navi.v1.Author
-	11, // 59: navi.v1.ListMessagesResponse.messages:type_name -> navi.v1.RoomMessage
-	45, // 60: navi.v1.FeedResponse.entry:type_name -> navi.v1.FeedEntry
-	51, // 61: navi.v1.FeedResponse.ping:type_name -> navi.v1.Ping
-	18, // 62: navi.v1.FeedEntry.event:type_name -> navi.v1.RoomEvent
-	23, // 63: navi.v1.RoomService.CreateRoom:input_type -> navi.v1.CreateRoomRequest
-	25, // 64: navi.v1.RoomService.GetRoom:input_type -> navi.v1.GetRoomRequest
-	27, // 65: navi.v1.RoomService.ListRooms:input_type -> navi.v1.ListRoomsRequest
-	29, // 66: navi.v1.RoomService.UpdateRoom:input_type -> navi.v1.UpdateRoomRequest
-	31, // 67: navi.v1.RoomService.PostMessage:input_type -> navi.v1.PostMessageRequest
-	33, // 68: navi.v1.RoomService.EditMessage:input_type -> navi.v1.EditMessageRequest
-	35, // 69: navi.v1.RoomService.DeleteMessage:input_type -> navi.v1.DeleteMessageRequest
-	37, // 70: navi.v1.RoomService.ForkThread:input_type -> navi.v1.ForkThreadRequest
-	39, // 71: navi.v1.RoomService.StopTurn:input_type -> navi.v1.StopTurnRequest
-	41, // 72: navi.v1.RoomService.ListMessages:input_type -> navi.v1.ListMessagesRequest
-	43, // 73: navi.v1.RoomService.Feed:input_type -> navi.v1.FeedRequest
-	24, // 74: navi.v1.RoomService.CreateRoom:output_type -> navi.v1.CreateRoomResponse
-	26, // 75: navi.v1.RoomService.GetRoom:output_type -> navi.v1.GetRoomResponse
-	28, // 76: navi.v1.RoomService.ListRooms:output_type -> navi.v1.ListRoomsResponse
-	30, // 77: navi.v1.RoomService.UpdateRoom:output_type -> navi.v1.UpdateRoomResponse
-	32, // 78: navi.v1.RoomService.PostMessage:output_type -> navi.v1.PostMessageResponse
-	34, // 79: navi.v1.RoomService.EditMessage:output_type -> navi.v1.EditMessageResponse
-	36, // 80: navi.v1.RoomService.DeleteMessage:output_type -> navi.v1.DeleteMessageResponse
-	38, // 81: navi.v1.RoomService.ForkThread:output_type -> navi.v1.ForkThreadResponse
-	40, // 82: navi.v1.RoomService.StopTurn:output_type -> navi.v1.StopTurnResponse
-	42, // 83: navi.v1.RoomService.ListMessages:output_type -> navi.v1.ListMessagesResponse
-	44, // 84: navi.v1.RoomService.Feed:output_type -> navi.v1.FeedResponse
-	74, // [74:85] is the sub-list for method output_type
-	63, // [63:74] is the sub-list for method input_type
-	63, // [63:63] is the sub-list for extension type_name
-	63, // [63:63] is the sub-list for extension extendee
-	0,  // [0:63] is the sub-list for field type_name
+	49, // 26: navi.v1.ThreadState.last_active:type_name -> google.protobuf.Timestamp
+	48, // 27: navi.v1.ThreadState.idle_limit:type_name -> google.protobuf.Duration
+	11, // 28: navi.v1.Transcript.before:type_name -> navi.v1.RoomMessage
+	11, // 29: navi.v1.Transcript.message:type_name -> navi.v1.RoomMessage
+	49, // 30: navi.v1.RoomEvent.time:type_name -> google.protobuf.Timestamp
+	11, // 31: navi.v1.RoomEvent.message_posted:type_name -> navi.v1.RoomMessage
+	20, // 32: navi.v1.RoomEvent.thread_opened:type_name -> navi.v1.ThreadOpened
+	21, // 33: navi.v1.RoomEvent.turn_started:type_name -> navi.v1.TurnStarted
+	22, // 34: navi.v1.RoomEvent.turn_ended:type_name -> navi.v1.TurnEnded
+	23, // 35: navi.v1.RoomEvent.room_changed:type_name -> navi.v1.RoomChanged
+	12, // 36: navi.v1.ThreadOpened.forked_from:type_name -> navi.v1.ThreadOrigin
+	4,  // 37: navi.v1.RoomChanged.settings:type_name -> navi.v1.RoomSettings
+	2,  // 38: navi.v1.RoomChanged.members:type_name -> navi.v1.Member
+	3,  // 39: navi.v1.RoomChanged.bindings:type_name -> navi.v1.Binding
+	4,  // 40: navi.v1.CreateRoomRequest.settings:type_name -> navi.v1.RoomSettings
+	2,  // 41: navi.v1.CreateRoomRequest.members:type_name -> navi.v1.Member
+	3,  // 42: navi.v1.CreateRoomRequest.bindings:type_name -> navi.v1.Binding
+	15, // 43: navi.v1.CreateRoomResponse.room:type_name -> navi.v1.RoomState
+	15, // 44: navi.v1.GetRoomResponse.room:type_name -> navi.v1.RoomState
+	15, // 45: navi.v1.ListRoomsResponse.rooms:type_name -> navi.v1.RoomState
+	5,  // 46: navi.v1.UpdateRoomRequest.by:type_name -> navi.v1.Author
+	4,  // 47: navi.v1.UpdateRoomRequest.settings:type_name -> navi.v1.RoomSettings
+	2,  // 48: navi.v1.UpdateRoomRequest.upsert_members:type_name -> navi.v1.Member
+	3,  // 49: navi.v1.UpdateRoomRequest.add_bindings:type_name -> navi.v1.Binding
+	3,  // 50: navi.v1.UpdateRoomRequest.remove_bindings:type_name -> navi.v1.Binding
+	15, // 51: navi.v1.UpdateRoomResponse.room:type_name -> navi.v1.RoomState
+	5,  // 52: navi.v1.PostMessageRequest.author:type_name -> navi.v1.Author
+	6,  // 53: navi.v1.PostMessageRequest.parts:type_name -> navi.v1.Part
+	10, // 54: navi.v1.PostMessageRequest.external:type_name -> navi.v1.ExternalRef
+	5,  // 55: navi.v1.EditMessageRequest.author:type_name -> navi.v1.Author
+	6,  // 56: navi.v1.EditMessageRequest.parts:type_name -> navi.v1.Part
+	5,  // 57: navi.v1.DeleteMessageRequest.author:type_name -> navi.v1.Author
+	5,  // 58: navi.v1.ForkThreadRequest.author:type_name -> navi.v1.Author
+	6,  // 59: navi.v1.ForkThreadRequest.parts:type_name -> navi.v1.Part
+	5,  // 60: navi.v1.StopTurnRequest.by:type_name -> navi.v1.Author
+	11, // 61: navi.v1.ListMessagesResponse.messages:type_name -> navi.v1.RoomMessage
+	46, // 62: navi.v1.FeedResponse.entry:type_name -> navi.v1.FeedEntry
+	52, // 63: navi.v1.FeedResponse.ping:type_name -> navi.v1.Ping
+	19, // 64: navi.v1.FeedEntry.event:type_name -> navi.v1.RoomEvent
+	24, // 65: navi.v1.RoomService.CreateRoom:input_type -> navi.v1.CreateRoomRequest
+	26, // 66: navi.v1.RoomService.GetRoom:input_type -> navi.v1.GetRoomRequest
+	28, // 67: navi.v1.RoomService.ListRooms:input_type -> navi.v1.ListRoomsRequest
+	30, // 68: navi.v1.RoomService.UpdateRoom:input_type -> navi.v1.UpdateRoomRequest
+	32, // 69: navi.v1.RoomService.PostMessage:input_type -> navi.v1.PostMessageRequest
+	34, // 70: navi.v1.RoomService.EditMessage:input_type -> navi.v1.EditMessageRequest
+	36, // 71: navi.v1.RoomService.DeleteMessage:input_type -> navi.v1.DeleteMessageRequest
+	38, // 72: navi.v1.RoomService.ForkThread:input_type -> navi.v1.ForkThreadRequest
+	40, // 73: navi.v1.RoomService.StopTurn:input_type -> navi.v1.StopTurnRequest
+	42, // 74: navi.v1.RoomService.ListMessages:input_type -> navi.v1.ListMessagesRequest
+	44, // 75: navi.v1.RoomService.Feed:input_type -> navi.v1.FeedRequest
+	25, // 76: navi.v1.RoomService.CreateRoom:output_type -> navi.v1.CreateRoomResponse
+	27, // 77: navi.v1.RoomService.GetRoom:output_type -> navi.v1.GetRoomResponse
+	29, // 78: navi.v1.RoomService.ListRooms:output_type -> navi.v1.ListRoomsResponse
+	31, // 79: navi.v1.RoomService.UpdateRoom:output_type -> navi.v1.UpdateRoomResponse
+	33, // 80: navi.v1.RoomService.PostMessage:output_type -> navi.v1.PostMessageResponse
+	35, // 81: navi.v1.RoomService.EditMessage:output_type -> navi.v1.EditMessageResponse
+	37, // 82: navi.v1.RoomService.DeleteMessage:output_type -> navi.v1.DeleteMessageResponse
+	39, // 83: navi.v1.RoomService.ForkThread:output_type -> navi.v1.ForkThreadResponse
+	41, // 84: navi.v1.RoomService.StopTurn:output_type -> navi.v1.StopTurnResponse
+	43, // 85: navi.v1.RoomService.ListMessages:output_type -> navi.v1.ListMessagesResponse
+	45, // 86: navi.v1.RoomService.Feed:output_type -> navi.v1.FeedResponse
+	76, // [76:87] is the sub-list for method output_type
+	65, // [65:76] is the sub-list for method input_type
+	65, // [65:65] is the sub-list for extension type_name
+	65, // [65:65] is the sub-list for extension extendee
+	0,  // [0:65] is the sub-list for field type_name
 }
 
 func init() { file_navi_v1_room_proto_init() }
@@ -3787,14 +3864,14 @@ func file_navi_v1_room_proto_init() {
 		(*Part_Attachment)(nil),
 		(*Part_Choice)(nil),
 	}
-	file_navi_v1_room_proto_msgTypes[16].OneofWrappers = []any{
+	file_navi_v1_room_proto_msgTypes[17].OneofWrappers = []any{
 		(*RoomEvent_MessagePosted)(nil),
 		(*RoomEvent_ThreadOpened)(nil),
 		(*RoomEvent_TurnStarted)(nil),
 		(*RoomEvent_TurnEnded)(nil),
 		(*RoomEvent_RoomChanged)(nil),
 	}
-	file_navi_v1_room_proto_msgTypes[42].OneofWrappers = []any{
+	file_navi_v1_room_proto_msgTypes[43].OneofWrappers = []any{
 		(*FeedResponse_Entry)(nil),
 		(*FeedResponse_Ping)(nil),
 	}
@@ -3804,7 +3881,7 @@ func file_navi_v1_room_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_navi_v1_room_proto_rawDesc), len(file_navi_v1_room_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   45,
+			NumMessages:   46,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -1,6 +1,7 @@
 package stream_test
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -89,5 +90,53 @@ func TestARoomReaderResumesFromACursorAndDropsRepeatedIDs(t *testing.T) {
 	})
 	if !errors.Is(err, done) || !slices.Equal(got, []string{"e5"}) {
 		t.Errorf("a reader at the end got %v, %v, want e5", got, err)
+	}
+}
+
+// A scan passes the events a room has now and returns, also when the last of
+// them is one the reader drops as a repeat.
+func TestAScanReadsWhatARoomHasAndReturns(t *testing.T) {
+	server, err := stream.NewEmbedded("127.0.0.1", -1, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := server.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer server.Stop()
+	rooms := stream.NewRooms(server.URL())
+	rooms.DuplicateWindow = 100 * time.Millisecond
+	if err := rooms.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer rooms.Close()
+
+	scan := func(room string) []string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		var got []string
+		if err := rooms.Scan(ctx, room, func(entry stream.Entry) error {
+			got = append(got, string(entry.Data))
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := scan("empty"); len(got) != 0 {
+		t.Errorf("a room with no events: %v", got)
+	}
+	for _, event := range []struct{ room, id string }{{"a", "e1"}, {"b", "e2"}, {"a", "e3"}} {
+		if _, err := rooms.Publish(t.Context(), event.room, event.id, []byte(event.id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(300 * time.Millisecond)
+	if _, err := rooms.Publish(t.Context(), "a", "e3", []byte("e3")); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := scan("a"), []string{"e1", "e3"}; !slices.Equal(got, want) {
+		t.Errorf("scan of room a: %v, want %v", got, want)
 	}
 }
