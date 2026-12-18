@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
+	"go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/client"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/gfx-labs/protocol7/pkg/support/ids"
 )
@@ -118,4 +121,45 @@ func (c *Client) Edit(ctx context.Context, request *EditMessageRequest) error {
 // Delete removes a message. Its author may, and so may an owner.
 func (c *Client) Delete(ctx context.Context, request *DeleteMessageRequest) error {
 	return c.update(ctx, request.Room, UpdateDelete, request, nil)
+}
+
+// MaxRooms bounds what List returns.
+const MaxRooms = 500
+
+// List returns the rooms that run in the client's namespace, each read from
+// its workflow. A room that does not answer its query is left out.
+func (c *Client) List(ctx context.Context) ([]*RoomState, error) {
+	var ids []string
+	var token []byte
+	for len(ids) < MaxRooms {
+		response, err := c.Temporal.ListWorkflow(ctx, &workflowservice.ListWorkflowExecutionsRequest{
+			Query:         fmt.Sprintf("WorkflowType = %q AND ExecutionStatus = \"Running\"", RoomWorkflowName),
+			NextPageToken: token,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("list rooms: %w", err)
+		}
+		for _, execution := range response.Executions {
+			ids = append(ids, execution.Execution.WorkflowId)
+		}
+		if token = response.NextPageToken; len(token) == 0 {
+			break
+		}
+	}
+	rooms := make([]*RoomState, len(ids))
+	var group errgroup.Group
+	group.SetLimit(8)
+	for i, id := range ids {
+		group.Go(func() error {
+			var state *RoomState
+			if err := c.query(ctx, id, QueryRoom, &state); err == nil {
+				rooms[i] = state
+			}
+			return nil
+		})
+	}
+	_ = group.Wait()
+	rooms = slices.DeleteFunc(rooms, func(state *RoomState) bool { return state == nil })
+	slices.SortFunc(rooms, func(a, b *RoomState) int { return strings.Compare(a.Id, b.Id) })
+	return rooms, nil
 }

@@ -362,6 +362,15 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 		t.Fatal(err)
 	}
 	roomID := created.Id
+	var listed []*room.RoomState
+	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline) && !slices.ContainsFunc(listed, func(state *room.RoomState) bool { return state.Id == roomID }); time.Sleep(100 * time.Millisecond) {
+		if listed, err = client.List(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.ContainsFunc(listed, func(state *room.RoomState) bool { return state.Id == roomID && state.Name == "general" }) {
+		t.Errorf("the rooms listed are %v, want the new one", listed)
+	}
 	live := &feed{t: t}
 	live.follow(t.Context(), log, []string{roomID}, 0)
 
