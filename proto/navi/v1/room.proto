@@ -530,6 +530,13 @@ message ListMessagesResponse {
   repeated RoomMessage messages = 1;
   // next is the cursor for the next older page, zero at the start.
   uint64 next = 2;
+  // cursor is the newest stream sequence when the page was read. A Feed
+  // after it passes every event that came after the page, and so misses none.
+  uint64 cursor = 3;
+  // running are the thread's turn_started event and its latest turn_progress
+  // event while a turn runs, so that a page shows a reply in the making. They
+  // are empty when no turn runs.
+  repeated RoomEvent running = 4;
 }
 
 message FeedRequest {

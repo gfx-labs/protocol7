@@ -145,6 +145,9 @@ type threadFold struct {
 	thread   string
 	messages []*posted
 	byID     map[string]*posted
+	// running are the turn_started event of the turn that runs and the latest
+	// turn_progress event of it.
+	running []*RoomEvent
 }
 
 func newThreadFold(thread string) *threadFold {
@@ -174,6 +177,14 @@ func (f *threadFold) apply(seq uint64, event *RoomEvent) {
 		if entry := f.byID[event.GetMessageDeleted().Message]; entry != nil {
 			entry.deleted = true
 		}
+	case event.GetTurnStarted() != nil:
+		f.running = []*RoomEvent{event}
+	case event.GetTurnProgress() != nil:
+		if len(f.running) > 0 && f.running[0].GetTurnStarted().GetTurn() == event.GetTurnProgress().Turn {
+			f.running = []*RoomEvent{f.running[0], event}
+		}
+	case event.GetTurnEnded() != nil:
+		f.running = nil
 	}
 }
 
@@ -197,21 +208,39 @@ const (
 	MaxPage     = 200
 )
 
+// Page is a page of a thread's messages.
+type Page struct {
+	// Messages are oldest first.
+	Messages []*RoomMessage
+	// Next is the cursor of the next older page, 0 when there is none.
+	Next uint64
+	// Cursor is the newest stream sequence at the time the page was read: a
+	// reader of the log after it misses nothing that came after the page.
+	Cursor uint64
+	// Running are the events of the turn that runs, if one does: its
+	// turn_started and its latest turn_progress.
+	Running []*RoomEvent
+}
+
 // Messages returns a page of one thread's messages, oldest first, as they
 // stand now (edited, and with the deleted ones left out). before is the
 // cursor: only messages posted before that stream sequence are returned, and
-// 0 starts at the newest. next is the cursor of the next older page, 0 when
-// there is none. The page is read from the room's whole log, so its cost
-// grows with the room: an index over the log would replace this.
-func (l *Log) Messages(ctx context.Context, room, thread string, before uint64, limit int) (messages []*RoomMessage, next uint64, err error) {
+// 0 starts at the newest. The page is read from the room's whole log, so its
+// cost grows with the room: an index over the log would replace this.
+func (l *Log) Messages(ctx context.Context, room, thread string, before uint64, limit int) (*Page, error) {
 	if limit <= 0 {
 		limit = DefaultPage
 	}
 	limit = min(limit, MaxPage)
+	cursor, err := l.Newest(ctx)
+	if err != nil {
+		return nil, err
+	}
 	fold, err := l.fold(ctx, room, thread)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
+	page := &Page{Cursor: cursor, Running: fold.running}
 	var kept []*posted
 	for _, entry := range fold.messages {
 		if !entry.deleted && (before == 0 || entry.seq < before) {
@@ -219,13 +248,13 @@ func (l *Log) Messages(ctx context.Context, room, thread string, before uint64, 
 		}
 	}
 	if extra := len(kept) - limit; extra > 0 {
-		next = kept[extra].seq
+		page.Next = kept[extra].seq
 		kept = kept[extra:]
 	}
 	for _, entry := range kept {
-		messages = append(messages, entry.message)
+		page.Messages = append(page.Messages, entry.message)
 	}
-	return messages, next, nil
+	return page, nil
 }
 
 // MessageRequest is the input of ActivityMessage.

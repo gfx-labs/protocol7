@@ -485,6 +485,9 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 	live.until("the turn that holds again", func(event *room.RoomEvent) bool {
 		return event.Thread == thread && event.GetTurnStarted().GetTurn() == thread+"-7"
 	})
+	if during, err := log.Messages(t.Context(), roomID, thread, 0, 0); err != nil || len(during.Running) == 0 || during.Running[0].GetTurnStarted().GetTurn() != thread+"-7" {
+		t.Errorf("a page read during a turn has running events %v, %v, want the turn's start", during.Running, err)
+	}
 	typo := post(t, client, roomID, thread, "c8a", "bob", "typo", false)
 	doomed := post(t, client, roomID, thread, "c8b", "bob", "remove me", false)
 	post(t, client, roomID, thread, "c8c", "bob", "keep", false)
@@ -523,10 +526,11 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 
 	// A page of the thread is read from the log, as the messages stand now.
 	var texts []string
-	current, next, err := log.Messages(t.Context(), roomID, thread, 0, 0)
-	if err != nil || next != 0 {
-		t.Fatalf("the thread's messages: %v, next %d", err, next)
+	whole, err := log.Messages(t.Context(), roomID, thread, 0, 0)
+	if err != nil || whole.Next != 0 || whole.Cursor == 0 || len(whole.Running) != 0 {
+		t.Fatalf("the thread's messages: %v, %+v", err, whole)
 	}
+	current := whole.Messages
 	for _, message := range current {
 		texts = append(texts, room.Plain(message))
 	}
@@ -542,16 +546,16 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 	}
 	var paged []string
 	for cursor, pages := uint64(0), 0; ; pages++ {
-		page, older, err := log.Messages(t.Context(), roomID, thread, cursor, 4)
-		if err != nil || len(page) > 4 || pages > len(current) {
-			t.Fatalf("a page of 4: %d messages, %v", len(page), err)
+		page, err := log.Messages(t.Context(), roomID, thread, cursor, 4)
+		if err != nil || len(page.Messages) > 4 || pages > len(current) {
+			t.Fatalf("a page of 4: %v, %v", page, err)
 		}
 		var texts []string
-		for _, message := range page {
+		for _, message := range page.Messages {
 			texts = append(texts, room.Plain(message))
 		}
 		paged = append(texts, paged...)
-		if cursor = older; cursor == 0 {
+		if cursor = page.Next; cursor == 0 {
 			break
 		}
 	}
