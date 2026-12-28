@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/workflow"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/gfx-labs/protocol7/pkg/p7"
+	naviv1 "github.com/gfx-labs/protocol7/pkg/transport/naviapi/navi/v1"
 )
 
 // DefaultIdleLimit is how long a thread's session is kept with no turn when
@@ -71,6 +74,21 @@ type Prompt struct {
 // Thread is one thread as the app's hooks see it.
 type Thread struct {
 	state *ThreadState
+	// run is the workflow run that serves the thread. Nil for a Thread that no
+	// run made, which has no session and holds nothing.
+	run *threadRun
+	// author is who the running turn works for, nil between turns.
+	author *Author
+	// identities are the people that a message the agent did not write
+	// (Notify) is on behalf of, by the message's ID. They live as long as the
+	// message waits, and the run that took it answers it.
+	identities map[string]*Author
+	// models and credentials are those of the latest turn, which a Notify
+	// message carries, since nobody wrote it.
+	models      []string
+	credentials string
+	// holds counts the callers that keep the thread from continuing as new.
+	holds int
 }
 
 // Room is the ID of the thread's room.
@@ -89,6 +107,85 @@ func (t *Thread) Credentials() string { return t.state.Credentials }
 
 // State is the thread's state, for reading.
 func (t *Thread) State() *ThreadState { return t.state }
+
+// Author is who the turn that runs works for: the author of the first message
+// that called for it, or the member on whose behalf a Notify message was
+// posted. A tool of the session uses it for the person-facing parts of what it
+// does (who asked, whose name goes on a pull request, who is answered). It is
+// nil between turns.
+func (t *Thread) Author() *Author { return t.author }
+
+// Session is the thread's open session, or nil while it has none: before the
+// first turn opens it, and after it was closed for idleness. A tool reads it
+// at the time of the call, because the thread may open another session.
+func (t *Thread) Session() *p7.Session {
+	if t.run == nil {
+		return nil
+	}
+	return t.run.session
+}
+
+// Say posts a message of the agent in the thread now, in the middle of a turn:
+// a question for a person, or a notice that the turn's reply does not carry.
+// The reply that the turn ends with is posted as it always was. Call it from a
+// tool or a goroutine of the thread's workflow.
+func (t *Thread) Say(ctx workflow.Context, parts []*Part) error {
+	if len(parts) == 0 {
+		return errors.New("say: a message needs a text")
+	}
+	id, err := newID(ctx)
+	if err != nil {
+		return err
+	}
+	return publish(ctx, &RoomEvent{Room: t.state.Room, Thread: t.state.Id, Event: &naviv1.RoomEvent_MessagePosted{MessagePosted: &RoomMessage{
+		Id: id, Room: t.state.Room, Thread: t.state.Id, Time: timestamppb.New(workflow.Now(ctx)),
+		Author: &Author{Kind: AuthorAgent, Name: t.run.options.Agent}, Parts: parts,
+	}}})
+}
+
+// Notify posts a message that the agent did not write and its author is not a
+// member, such as the result of work that the thread started, and queues it
+// for the agent: the next turn answers it, as it answers a person's message,
+// and is on behalf of onBehalfOf, whose models and credentials are those of the
+// latest turn. It returns once the message is in the log and in the queue. Call
+// it from a tool or a goroutine of the thread's workflow, and Hold the thread
+// while something may still notify it.
+func (t *Thread) Notify(ctx workflow.Context, from *Author, parts []*Part, onBehalfOf *Author) error {
+	if len(parts) == 0 || from == nil {
+		return errors.New("notify: a message needs an author and a text")
+	}
+	id, err := newID(ctx)
+	if err != nil {
+		return err
+	}
+	message := &RoomMessage{
+		Id: id, Room: t.state.Room, Thread: t.state.Id, Time: timestamppb.New(workflow.Now(ctx)),
+		Author: from, Parts: parts,
+	}
+	if err := publish(ctx, &RoomEvent{Room: t.state.Room, Thread: t.state.Id, Event: &naviv1.RoomEvent_MessagePosted{MessagePosted: message}}); err != nil {
+		return err
+	}
+	inbound := &Inbound{Message: message, Models: slices.Clone(t.models), Credentials: t.credentials}
+	if onBehalfOf != nil {
+		inbound.OnBehalfOf = onBehalfOf.Login
+		if t.identities == nil {
+			t.identities = map[string]*Author{}
+		}
+		t.identities[id] = onBehalfOf
+	}
+	t.run.take(inbound)
+	return nil
+}
+
+// Hold keeps the thread from continuing as new on a newer worker build until
+// the function it returns is called. A thread that waits for something that it
+// would lose across a continue-as-new, such as the result of a goroutine, holds
+// itself meanwhile. Call it from the thread's workflow, and call the function
+// once.
+func (t *Thread) Hold() (release func()) {
+	t.holds++
+	return func() { t.holds-- }
+}
 
 // Turn is what a turn answers, for Options.Prompt.
 type Turn struct {

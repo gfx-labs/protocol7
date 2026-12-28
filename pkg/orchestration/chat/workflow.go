@@ -409,6 +409,15 @@ func Placement(backend, host string) p7.Placement {
 	return p7.Placement{Backend: p7.BackendHost, Host: host}
 }
 
+// SessionSpecOf is the session spec of work that is not a chat but runs like
+// one, such as a room's thread: the placement, models, the pool that its
+// request's permissions name (the request's Pool is set here, as a chat does
+// when it opens its session) and a clone of each repository that the scope
+// reaches on the branch Branch(request.Id). The owner adds the tools.
+func SessionSpecOf(request *Request) p7.SessionSpec {
+	return sessionSpec(withPool(request), nil)
+}
+
 func sessionSpec(request *Request, tools []p7.Tool) p7.SessionSpec {
 	spec := p7.SessionSpec{
 		Models:    request.Models,

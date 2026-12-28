@@ -67,7 +67,8 @@ func NewThread(options Options) func(workflow.Context, *ThreadState) error {
 		if state == nil || state.Id == "" || state.Room == "" {
 			return errors.New("a thread needs an ID and a room")
 		}
-		run := &threadRun{state: state, options: options, view: &Thread{state: state}, session: navi.SessionOf(state.Session)}
+		run := &threadRun{state: state, options: options, session: navi.SessionOf(state.Session)}
+		run.view = &Thread{state: state, run: run}
 		return run.run(ctx)
 	}
 }
@@ -142,7 +143,7 @@ func (t *threadRun) run(ctx workflow.Context) error {
 			if t.session != nil && t.idleRemaining(ctx) <= 0 {
 				t.closeIdle(ctx)
 			}
-			if upgrade.Due(ctx) {
+			if upgrade.Due(ctx) && t.view.holds == 0 {
 				// No turn runs, so no tool call is expected. One that is still
 				// being answered finishes first.
 				if err := workflow.Await(ctx, func() bool { return workflow.AllHandlersFinished(ctx) }); err != nil {
@@ -302,6 +303,9 @@ func (t *threadRun) answer(ctx workflow.Context) {
 	queue := state.Queue
 	state.Queue = nil
 	lead := queue[slices.IndexFunc(queue, calls)]
+	who := t.identity(lead)
+	t.view.author, t.view.models, t.view.credentials = who, slices.Clone(lead.Models), lead.Credentials
+	defer func() { t.view.author = nil }()
 	state.Turns++
 	turnID := fmt.Sprintf("%s-%d", state.Id, state.Turns)
 	state.CurrentTurn, state.Credentials, state.Status = turnID, lead.Credentials, StatusRunning
@@ -374,6 +378,9 @@ func (t *threadRun) answer(ctx workflow.Context) {
 		}
 	}
 	state.CurrentTurn, state.Credentials = "", ""
+	for _, queued := range queue {
+		delete(t.view.identities, queued.Message.GetId())
+	}
 	state.LastActive = timestamppb.New(workflow.Now(ctx))
 	t.syncSession()
 	// The thread is done with the turn before the room hears of it.
@@ -445,17 +452,27 @@ func (t *threadRun) runTurn(turnCtx, ctx workflow.Context, turnID string, lead *
 	return p7.PromptText(turnCtx, t.session, request)
 }
 
+// identity is who a turn that starts with lead works for: the message's
+// author, except for a message that someone else said on a member's behalf: the
+// copy that roots a fork, and a Notify message.
+func (t *threadRun) identity(lead *Inbound) *Author {
+	if who := t.view.identities[lead.Message.GetId()]; who != nil {
+		return who
+	}
+	author := lead.Message.GetAuthor()
+	if lead.OnBehalfOf != "" && author.GetLogin() != lead.OnBehalfOf {
+		return &Author{Kind: AuthorHuman, Login: lead.OnBehalfOf}
+	}
+	return author
+}
+
 // prompt asks the app for the turn's text. lost is BriefLost when the turn
 // runs again in a conversation that replaced a lost one.
 func (t *threadRun) prompt(ctx workflow.Context, turnID string, lead *Inbound, messages []*RoomMessage, reason BriefReason) (p7.TextPrompt, error) {
 	state := t.state
 	turn := &Turn{
-		Room: state.Room, Thread: state.Id, Messages: messages, Identity: lead.Message.GetAuthor(),
+		Room: state.Room, Thread: state.Id, Messages: messages, Identity: t.identity(lead),
 		Models: slices.Clone(lead.Models), Credentials: lead.Credentials, NewConversation: !state.Briefed,
-	}
-	if lead.OnBehalfOf != "" && turn.Identity.GetLogin() != lead.OnBehalfOf {
-		// The copy that roots a fork is said by someone else.
-		turn.Identity = &Author{Kind: AuthorHuman, Login: lead.OnBehalfOf}
 	}
 	if turn.NewConversation {
 		switch {
