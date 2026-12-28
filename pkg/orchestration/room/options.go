@@ -11,6 +11,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/gfx-labs/protocol7/pkg/domain/navi"
 	"github.com/gfx-labs/protocol7/pkg/p7"
 	naviv1 "github.com/gfx-labs/protocol7/pkg/transport/naviapi/navi/v1"
 )
@@ -50,6 +51,14 @@ type Options struct {
 	// Permissions decides the agent's permission requests. Nil allows every
 	// request.
 	Permissions func(ctx workflow.Context, thread *Thread, request p7.PermissionRequest) (p7.PermissionDecision, error)
+	// Report handles what a chat that works for the thread reports with
+	// navi.SignalReport: the thread's tools start such a chat with the thread
+	// as its owner (Request.Owner is the thread's workflow ID, which is
+	// workflow.GetInfo(ctx).WorkflowExecution.ID in a tool). It runs in a
+	// goroutine of the thread's workflow, so it may run activities and call
+	// Thread.Notify, and the thread does not continue as new while it runs.
+	// Nil ignores the reports.
+	Report func(ctx workflow.Context, thread *Thread, report *navi.Report)
 	// Frames reads the frames of a session, which lets the room publish
 	// TurnProgress events while a turn runs. Nil publishes none. It must read
 	// the stream the core workers publish to.

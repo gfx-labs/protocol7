@@ -108,6 +108,7 @@ func (t *threadRun) run(ctx workflow.Context) error {
 	edits := workflow.GetSignalChannel(ctx, SignalEdit)
 	deletes := workflow.GetSignalChannel(ctx, SignalDelete)
 	notices := workflow.GetSignalChannel(ctx, SignalNotify)
+	reports := workflow.GetSignalChannel(ctx, navi.SignalReport)
 	// Signals are taken as they arrive, also while a turn runs, so that the
 	// state always shows what waits.
 	workflow.Go(ctx, func(ctx workflow.Context) {
@@ -123,6 +124,16 @@ func (t *threadRun) run(ctx workflow.Context) error {
 			workflow.Go(ctx, func(ctx workflow.Context) {
 				defer func() { t.view.holds-- }()
 				t.notice(ctx, notice)
+			})
+		})
+		onReceive(ctx, selector, reports, func(report *navi.Report) {
+			if t.options.Report == nil {
+				return
+			}
+			t.view.holds++
+			workflow.Go(ctx, func(ctx workflow.Context) {
+				defer func() { t.view.holds-- }()
+				t.options.Report(ctx, t.view, report)
 			})
 		})
 		cancelled := false
@@ -166,6 +177,9 @@ func (t *threadRun) run(ctx workflow.Context) error {
 				drain(edits, func(request *EditMessageRequest) { t.edit(ctx, request) })
 				drain(deletes, t.remove)
 				drain(notices, func(notice *Notice) { t.notice(ctx, notice) })
+				if t.options.Report != nil {
+					drain(reports, func(report *navi.Report) { t.options.Report(ctx, t.view, report) })
+				}
 				if !t.closing && !t.waiting() {
 					t.syncSession()
 					return upgrade.ContinueAsNew(ctx, ThreadWorkflowName, state)
