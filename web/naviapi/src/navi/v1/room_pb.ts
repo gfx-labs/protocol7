@@ -180,8 +180,9 @@ export type MemberPreferences = Message<"navi.v1.MemberPreferences"> & {
   autoMentionRoom?: boolean | undefined;
 
   /**
-   * auto_mention_thread does so for the member's messages in threads. Unset
-   * is true.
+   * auto_mention_thread is not read: the agent answers every message in a
+   * thread. It is always reported as true, and the field stays because a schema
+   * cannot drop a field in use.
    *
    * @generated from field: optional bool auto_mention_thread = 3;
    */
@@ -2400,6 +2401,7 @@ export type SetMemberPreferencesRequest = Message<"navi.v1.SetMemberPreferencesR
   /**
    * auto_mention_room and auto_mention_thread change the caller's preference
    * when they are set, and leave it when they are not.
+   * auto_mention_thread is not read and changes nothing.
    *
    * @generated from field: optional bool auto_mention_room = 3;
    */
@@ -2680,10 +2682,12 @@ export const RoleSchema: GenEnum<Role> = /*@__PURE__*/
   enumDesc(file_navi_v1_room, 0);
 
 /**
- * AgentReplies is the room's rule for when the agent answers. A message
- * calls for an answer when it mentions the agent, or when its author's
- * auto-mention preference counts it as mentioning it (MemberPreferences), and
- * is not quiet. The setting changes who is counted.
+ * AgentReplies is the room's rule for when the agent answers a message that
+ * opens a thread. A message in a thread is always answered, whatever the
+ * setting but OFF, and whether or not it mentions the agent. A message that
+ * opens a thread calls for an answer when it mentions the agent, or when its
+ * author's auto_mention_room preference counts it as mentioning it
+ * (MemberPreferences), and is not quiet. The setting changes who is counted.
  *
  * @generated from enum navi.v1.AgentReplies
  */
@@ -2698,15 +2702,15 @@ export enum AgentReplies {
 
   /**
    * AGENT_REPLIES_ALL: every member's messages that open a thread count as
-   * mentioning the agent. In threads each member's own preference decides.
+   * mentioning the agent.
    *
    * @generated from enum value: AGENT_REPLIES_ALL = 1;
    */
   ALL = 1,
 
   /**
-   * AGENT_REPLIES_MENTION: each member's own preferences decide, for messages
-   * that open a thread and for messages in threads.
+   * AGENT_REPLIES_MENTION: a message that opens a thread is answered only when
+   * it mentions the agent, or its author's auto_mention_room is on.
    *
    * @generated from enum value: AGENT_REPLIES_MENTION = 2;
    */

@@ -856,8 +856,6 @@ func (r *roomRun) setPreferences(_ workflow.Context, request *SetMemberPreferenc
 	if request.AutoMentionRoom != nil {
 		chosen.AutoMentionRoom = request.AutoMentionRoom
 	}
-	if request.AutoMentionThread != nil {
-		chosen.AutoMentionThread = request.AutoMentionThread
-	}
+	// auto_mention_thread is not read: the agent answers every message of a thread.
 	return preferencesOf(r.state, member.Login), nil
 }
