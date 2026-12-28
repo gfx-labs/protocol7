@@ -394,11 +394,12 @@ func (t *threadRun) answer(ctx workflow.Context) {
 	}
 	state.Error = ended.Error
 	var replied *RoomMessage
-	if turn.Text != "" && err == nil {
+	answer := turn.Answer()
+	if answer != "" && err == nil {
 		if replyID, err := newID(ctx); err == nil {
 			reply := &RoomMessage{
 				Id: replyID, Room: state.Room, Thread: state.Id, Time: timestamppb.New(workflow.Now(ctx)),
-				Author: &Author{Kind: AuthorAgent, Name: t.options.Agent}, Parts: Text(turn.Text),
+				Author: &Author{Kind: AuthorAgent, Name: t.options.Agent}, Parts: Text(answer),
 			}
 			if publish(ctx, &RoomEvent{Room: state.Room, Thread: state.Id, Event: &naviv1.RoomEvent_MessagePosted{MessagePosted: reply}}) == nil {
 				ended.Reply, replied = replyID, reply
@@ -413,7 +414,7 @@ func (t *threadRun) answer(ctx workflow.Context) {
 		state.Briefed = true
 		state.Transcript = nil
 		if turn.StopReason != p7.StopCancelled && turn.StopReason != p7.StopInterrupted {
-			t.keepExchange(messages, turn.Text)
+			t.keepExchange(messages, answer)
 		}
 	}
 	state.CurrentTurn, state.Credentials = "", ""

@@ -306,3 +306,43 @@ func TestTurnWithoutUsageUpdatesHasNoUsage(t *testing.T) {
 		t.Errorf("usage = %+v, want none", usage)
 	}
 }
+
+// A turn's final text is what the agent said after its last tool call, and
+// without it the text before the last call, so that notes written between
+// calls are not taken for the answer.
+func TestTurnFinalTextFollowsTheLastToolCall(t *testing.T) {
+	chunk := func(text string) [2]string {
+		return [2]string{"agent", `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"` + text + `"}}}}`}
+	}
+	call := func(id string) [2]string {
+		return [2]string{"agent", `{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call","toolCallId":"` + id + `","title":"x"}}}`}
+	}
+	prompt := [2]string{"controller", `{"jsonrpc":"2.0","id":1,"method":"session/prompt","params":{"_meta":{"p7":{"turn":"t1"}},"prompt":[{"type":"text","text":"go"}]}}`}
+	end := [2]string{"agent", `{"jsonrpc":"2.0","id":1,"result":{"stopReason":"end_turn"}}`}
+	run := func(parts ...[2]string) domain.TurnResult {
+		decoder := journal.NewDecoder("s1")
+		turn := journal.NewTurn("t1")
+		for _, frame := range frames(t, append(append([][2]string{prompt}, parts...), end)...) {
+			for _, event := range decoder.Decode(frame) {
+				turn.Observe(event)
+			}
+		}
+		return turn.Result()
+	}
+	got := run(chunk("Checking. "), call("c1"), chunk("Still going. "), call("c2"), chunk("All "), chunk("done."))
+	if got.FinalText != "All done." || got.Answer() != "All done." {
+		t.Errorf("final = %q, want the text after the last call", got.FinalText)
+	}
+	if got.Text != "Checking. Still going. All done." {
+		t.Errorf("text = %q, want all of it", got.Text)
+	}
+	if got := run(chunk("Only this."), call("c1")); got.FinalText != "Only this." {
+		t.Errorf("final after a last call with no text = %q, want the text before it", got.FinalText)
+	}
+	if got := run(chunk("No calls.")); got.FinalText != "No calls." {
+		t.Errorf("final of a turn with no call = %q", got.FinalText)
+	}
+	if got := run(call("c1")); got.Answer() != "" {
+		t.Errorf("answer of a turn with no text = %q", got.Answer())
+	}
+}
