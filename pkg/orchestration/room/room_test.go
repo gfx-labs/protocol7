@@ -361,7 +361,9 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 
 	created, err := client.Create(t.Context(), &room.RoomState{
 		Project: "test", Name: "general",
-		Settings: &room.RoomSettings{Models: []string{"room-model"}, Credentials: "room-profile"},
+		// An owner who wants the agent to answer every message that opens a thread
+		// says so.
+		Settings: &room.RoomSettings{Models: []string{"room-model"}, Credentials: "room-profile", AgentReplies: room.AgentRepliesAll},
 		Members: []*room.Member{
 			{Login: "alice", Name: "alice", Role: room.RoleOwner, Models: []string{"alice-model"}, Credentials: "alice-profile"},
 			{Login: "bob", Name: "bob", Role: room.RoleMember, Models: []string{"bob-model"}},
@@ -696,14 +698,14 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 		t.Errorf("a reader resumed after %d got %v, want %v", cursor, gotIDs, wantIDs)
 	}
 
-	// A room whose agent answers when it is mentioned. Two members talk in a
-	// thread and the agent stays silent, also when one of them mentions only the
-	// other and when a quiet note mentions the agent. Once a member mentions it,
-	// it answers with what was said before as context, and then it answers the
-	// thread's next message without a mention.
+	// A room that is made with no setting answers a message that mentions the
+	// agent. A message that opens a thread without a mention gets no reply, and
+	// the thread is open all the same. Once someone replies in it the agent
+	// answers, with the thread so far as context, and it answers every reply
+	// after that, whoever the reply mentions, and not a quiet one.
 	mentioned, err := client.Create(t.Context(), &room.RoomState{
 		Project: "test", Name: "talk",
-		Settings: &room.RoomSettings{Models: []string{"room-model"}, AgentReplies: room.AgentRepliesMention},
+		Settings: &room.RoomSettings{Models: []string{"room-model"}},
 		Members: []*room.Member{
 			{Login: "alice", Name: "alice", Role: room.RoleOwner},
 			{Login: "bob", Name: "bob", Role: room.RoleMember},
@@ -712,6 +714,9 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if mode := mentioned.Settings.AgentReplies; mode != room.AgentRepliesMention {
+		t.Fatalf("a new room answers %v, want %v", mode, room.AgentRepliesMention)
 	}
 	talk := mentioned.Id
 	chat := &feed{t: t}
@@ -763,34 +768,34 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 	opened := postParts("", "m1", "alice", false, text("planning the release"))
 	planning := opened.Thread
 	postParts(planning, "m2", "bob", false, text("I think Friday"))
-	postParts(planning, "m3", "alice", false, mention("bob"), text("thoughts?"))
-	postParts(planning, "m4", "alice", true, text("@agent a note for later"))
-	summary := postParts(planning, "m5", "bob", false, text("@agent summarize"))
-	answer := chat.reply(planning, 1)
+	answered1 := chat.reply(planning, 1)
 	chat.ended(planning, 1)
-	contains(t, answer, "new conversation", "(quiet) alice: planning the release", "(quiet) bob: I think Friday",
-		"(quiet) alice: @bob", "(quiet) alice: @agent a note for later", "bob: @agent summarize")
+	contains(t, answered1, "new conversation", "(quiet) alice: planning the release", "bob: I think Friday")
 	if turns := chat.turnsEnded(planning); turns != 1 {
-		t.Errorf("%d turns ended in the thread, want 1: only the mention wakes the agent", turns)
+		t.Errorf("%d turns ended in the thread, want 1: the root had no mention, so the first reply is the first turn", turns)
 	}
-	if strings.Index(answer, "a note for later") > strings.Index(answer, "bob: @agent summarize") {
-		t.Errorf("the turn's messages are out of order: %q", answer)
-	}
-
-	// The thread has the agent now: a message that mentions nobody is answered,
-	// one that mentions only a person is not.
-	postParts(planning, "m6", "alice", false, mention("bob"), text("is that fine?"))
-	postParts(planning, "m7", "alice", false, text("thanks"))
-	contains(t, chat.reply(planning, 2), "(quiet) alice: @bob\nis that fine?\nalice: thanks")
+	// A reply that mentions only a person is answered too.
+	postParts(planning, "m3", "alice", false, mention("bob"), text("thoughts?"))
+	answered2 := chat.reply(planning, 2)
 	chat.ended(planning, 2)
-
-	// A message that opens a thread with a mention part of the agent gets an
-	// answer, and its thread is the one that shows a turn at work.
-	reviewing := postParts("", "m8", "bob", false, mention("agent"), text("review this hold:mention"))
-	working := settled(reviewing.Thread, func(ref *room.ThreadRef) bool { return ref.AgentState == room.AgentWorking })
-	if !working.AgentJoined {
-		t.Errorf("the thread of a mention has not got the agent: %v", working)
+	contains(t, answered2, "alice: @bob\nthoughts?")
+	if strings.Contains(answered2, "new conversation") || strings.Contains(answered2, "planning the release") {
+		t.Errorf("a turn in the same conversation was told what it knew: %q", answered2)
 	}
+	// A quiet message wakes no turn, whatever it mentions, and the next turn
+	// shows it as context.
+	postParts(planning, "m4", "alice", true, text("@agent a note for later"))
+	summary := postParts(planning, "m5", "bob", false, text("summarize"))
+	contains(t, chat.reply(planning, 3), "(quiet) alice: @agent a note for later\nbob: summarize")
+	chat.ended(planning, 3)
+	if turns := chat.turnsEnded(planning); turns != 3 {
+		t.Errorf("%d turns ended in the thread, want 3: the quiet message wakes none", turns)
+	}
+
+	// A message with a mention part of the agent that opens a thread gets an
+	// answer at once, and the thread shows a turn at work.
+	reviewing := postParts("", "m8", "bob", false, mention("agent"), text("review this hold:mention"))
+	settled(reviewing.Thread, func(ref *room.ThreadRef) bool { return ref.AgentState == room.AgentWorking })
 	release("mention")
 	chat.reply(reviewing.Thread, 1)
 	reviewed := settled(reviewing.Thread, func(ref *room.ThreadRef) bool { return ref.AgentState == room.AgentIdle && ref.ReplyCount == 1 })
@@ -798,27 +803,42 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 		t.Errorf("the thread's entry is %v", reviewed)
 	}
 
-	// A message that mentions nobody opens a thread that no turn answers, and
-	// the agent joins it when someone mentions it there, with the thread so far.
-	quietThread := postParts("", "m9", "alice", false, text("lunch?")).Thread
-	postParts(quietThread, "m10", "bob", false, text("pizza"))
-	postParts(quietThread, "m11", "alice", false, mention("agent"), text("pick one"))
-	contains(t, chat.reply(quietThread, 1), "(quiet) alice: lunch?", "(quiet) bob: pizza", "alice: @agent\npick one")
-	chat.ended(quietThread, 1)
+	// A message with @agent in its text opens a thread that is answered too.
+	textual := postParts("", "m8b", "alice", false, text("could you look at this, @agent?"))
+	contains(t, chat.reply(textual.Thread, 1), "alice: could you look at this, @agent?")
+
+	// A message that mentions nobody opens a thread no turn answers. The first
+	// reply in it is answered with the root as context, and so is each one after.
+	lunch := postParts("", "m9", "alice", false, text("lunch?")).Thread
+	postParts(lunch, "m10", "bob", false, text("pizza"))
+	contains(t, chat.reply(lunch, 1), "(quiet) alice: lunch?", "bob: pizza")
+	chat.ended(lunch, 1)
+	postParts(lunch, "m11", "alice", false, text("pick one"))
+	chat.reply(lunch, 2)
+	chat.ended(lunch, 2)
+	if turns := chat.turnsEnded(lunch); turns != 2 {
+		t.Errorf("%d turns ended in the thread, want 2: the root, which mentioned nobody, wakes none", turns)
+	}
 
 	// A turn that fails shows in the index until the next turn replaces it.
-	postParts(quietThread, "m12", "bob", false, text("explode"))
-	settled(quietThread, func(ref *room.ThreadRef) bool { return ref.AgentState == room.AgentFailed })
-	postParts(quietThread, "m13", "bob", false, text("try again"))
-	chat.reply(quietThread, 2)
-	chat.ended(quietThread, 3)
-	settled(quietThread, func(ref *room.ThreadRef) bool { return ref.AgentState == room.AgentIdle && ref.ReplyCount == 6 })
+	postParts(lunch, "m12", "bob", false, text("explode"))
+	settled(lunch, func(ref *room.ThreadRef) bool { return ref.AgentState == room.AgentFailed })
+	chat.ended(lunch, 3)
+	postParts(lunch, "m13", "bob", false, text("try again"))
+	chat.reply(lunch, 3)
+	chat.ended(lunch, 4)
+	settled(lunch, func(ref *room.ThreadRef) bool { return ref.AgentState == room.AgentIdle && ref.ReplyCount == 7 })
+
+	// An owner's update that does not name the setting leaves it as it was.
+	if updated, err := client.Update(t.Context(), &room.UpdateRoomRequest{Room: talk, By: &room.Author{Login: "alice"}, Settings: &room.RoomSettings{Models: []string{"room-model"}}}); err != nil || updated.Settings.AgentReplies != room.AgentRepliesMention {
+		t.Errorf("an update of the settings left the room answering %v (%v), want mention", updated.GetSettings().GetAgentReplies(), err)
+	}
 
 	// The room's index has what a timeline shows: replies, who spoke last, when,
 	// and what the agent does.
-	planned := settled(planning, func(ref *room.ThreadRef) bool { return ref.ReplyCount == 8 && ref.AgentState == room.AgentIdle })
-	if !slices.Equal(planned.Participants, []string{"alice", "bob"}) || planned.LastReplyAt == nil || !planned.AgentJoined {
-		t.Errorf("the thread's summary is %v, want alice and bob, a last reply and the agent", planned)
+	planned := settled(planning, func(ref *room.ThreadRef) bool { return ref.ReplyCount == 7 && ref.AgentState == room.AgentIdle })
+	if !slices.Equal(planned.Participants, []string{"bob", "alice"}) || planned.LastReplyAt == nil {
+		t.Errorf("the thread's summary is %v, want bob and alice, the last to post first, and a last reply", planned)
 	}
 
 	// Reactions are events keyed by shortcode, member and message, folded into
@@ -873,18 +893,18 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 	_, viewer := room.View(indexed2, "vera")
 	_, author := room.View(indexed2, "alice")
 	_, other := room.View(indexed2, "bob")
-	// planning has 8 replies after its root: bob's, alice's and her quiet note,
-	// bob's mention, the agent's answer, alice's two and the agent's again. A
-	// member has read as far as their last post in a thread, and in the
-	// timeline as far as the last thread they opened.
-	if viewer.Timeline != 3 || viewer.Threads[planning] != 8 || viewer.Threads[reviewing.Thread] != 1 || viewer.Threads[quietThread] != 6 {
-		t.Errorf("the viewer's unread is %v, want 3 threads and what each has", viewer)
+	// planning has 7 replies after its root: bob's and the answer, alice's and
+	// the answer, her quiet note, bob's last and the answer. A member has read as
+	// far as their last post in a thread, and in the timeline as far as the last
+	// thread they opened.
+	if viewer.Timeline != 4 || viewer.Threads[planning] != 7 || viewer.Threads[reviewing.Thread] != 1 || viewer.Threads[textual.Thread] != 1 || viewer.Threads[lunch] != 7 {
+		t.Errorf("the viewer's unread is %v, want 4 threads and what each has", viewer)
 	}
-	if author.Threads[planning] != 1 || other.Threads[planning] != 4 {
-		t.Errorf("unread in the thread: alice %v, bob %v, want 1 and 4", author.Threads, other.Threads)
+	if author.Threads[planning] != 2 || other.Threads[planning] != 1 {
+		t.Errorf("unread in the thread: alice %v, bob %v, want 2 and 1", author.Threads, other.Threads)
 	}
-	if author.Timeline != 0 || other.Timeline != 1 {
-		t.Errorf("unread in the timeline: alice %d, bob %d, want 0 and the thread alice opened after bob's, 1", author.Timeline, other.Timeline)
+	if author.Timeline != 0 || other.Timeline != 2 {
+		t.Errorf("unread in the timeline: alice %d, bob %d, want 0 and the two threads alice opened after bob's", author.Timeline, other.Timeline)
 	}
 	vera := &room.Author{Login: "vera"}
 	newest := page.Messages[len(page.Messages)-1].Time
@@ -899,7 +919,7 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if read.Timeline != 0 || read.Threads[planning] != 0 || read.Threads[reviewing.Thread] != 1 || read.Threads[quietThread] != 6 || read.Total != 7 {
+	if read.Timeline != 0 || read.Threads[planning] != 0 || read.Threads[reviewing.Thread] != 1 || read.Threads[textual.Thread] != 1 || read.Threads[lunch] != 7 || read.Total != 9 {
 		t.Errorf("after marking read the viewer's unread is %v, want only the other threads' replies", read)
 	}
 	// A cursor behind the one the room has changes nothing, and one ahead of now

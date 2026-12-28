@@ -46,19 +46,19 @@ This uses the NATS JetStream deployment that already carries session frames (`pk
 
 ### Who answers
 
-A message in the room opens a thread with that message as its root, in every setting. Whether the agent answers is the room's `agent_replies` (`RoomSettings`):
+A message in the room opens a thread with that message as its root, in every setting. The room's `agent_replies` (`RoomSettings`) says whether the agent answers a message that **opens** a thread:
 
-| Setting | A message that opens a thread | A message in a thread |
-|---|---|---|
-| `ALL` (unset, so every room from before the setting) | wakes the agent | wakes it |
-| `MENTION` | wakes it only if it mentions the agent | wakes it once the agent has joined the thread |
-| `OFF` | wakes nothing | wakes nothing |
+| Setting | A message that opens a thread |
+|---|---|
+| `MENTION` (the default of a new room) | wakes the agent only if it mentions it |
+| `ALL` (unset, so every room from before the setting) | wakes it |
+| `OFF` | wakes nothing, and the agent answers nothing in the room's threads either |
 
-A message mentions the agent with a `Mention` part whose login is `agent` (or the room's `agent_handle`), or with `@agent` in its markdown (not inside a longer name or an address). The agent *joins* a thread when it is woken in it: its `ThreadRef.agent_joined` is set, and stays. In `MENTION` a mention in a thread that the agent has not joined brings it in, wherever in the thread it comes.
+A message mentions the agent with a `Mention` part whose login is `agent` (or the room's `agent_handle`), or with `@agent` in its markdown (not inside a longer name or an address). `Client.Create` gives a room that has no setting `MENTION`; a room that exists keeps its unset value, which is `ALL`. An update of the room's settings that leaves `agent_replies` unset leaves it as it was.
 
-- A message in a thread that mentions only other people (a `Mention` part for someone else, none for the agent) does not wake the agent, in any setting except `OFF`, where nothing does. A root message is not subject to this.
-- A `quiet` message never wakes the agent, whatever it mentions. A member can post one in Discord with a configured prefix, for example `//`.
-- A message that does not wake the agent is still in the thread, and the thread's workflow keeps it, marked `Inbound.hold`, with the quiet ones. The turn that finally answers is given them as context: `Turn.Messages` lists them in order with `Quiet` set (on the prompt's copy; the log keeps the message as it was), so `Asked` leaves them out and an app that shows quiet messages as context shows these as well. This is how an agent that is brought into a thread late knows what was said before. A thread keeps the root and its latest 200 such messages.
+**In a thread the agent answers every message**, whether or not the message mentions it, and whether or not the root did. There is no state of the agent having been brought into a thread and no mention rule inside one. Only `OFF` stops it, and a `quiet` message opts a single message out (in Discord, a message that starts with a configured prefix, for example `//`).
+
+- A top-level message that does not wake the agent still has its thread, so people can reply in it. The thread's workflow keeps that root, marked `Inbound.hold`, with the quiet messages. The first reply wakes the agent, and the turn is given the root as context: `Turn.Messages` lists it in order with `Quiet` set (on the prompt's copy; the log keeps the message as it was), so `Asked` leaves it out and an app that shows quiet messages as context shows it too. A thread keeps the root and its latest 200 held messages.
 - Messages that wake the agent and arrive during a turn are answered together in the next turn, each with its author, so two people typing at once get one reply. The turn's identity is the first message that woke it.
 - A fork asks the agent again, unless the room is `OFF`.
 
@@ -185,7 +185,7 @@ The room's pieces below are in the SDK so that a page can show a room as a chann
 
 ### Thread summaries
 
-`ThreadRef` in the room's index has, besides what it had: `reply_count` (messages after the root, the agent's included), `participants` (logins of the members who posted, the latest first, at most 8), `last_reply_at` (unset with no reply), `agent_state` (`IDLE`, `WORKING` or `FAILED`; unset is idle) and `agent_joined`. A page renders the timeline from `GetRoom` alone.
+`ThreadRef` in the room's index has, besides what it had: `reply_count` (messages after the root, the agent's included), `participants` (logins of the members who posted, the latest first, at most 8), `last_reply_at` (unset with no reply), `agent_state` (`IDLE`, `WORKING` or `FAILED`; unset is idle). A page renders the timeline from `GetRoom` alone.
 
 The room keeps them current without reading a thread: it updates them when it takes a post, and each thread tells the room when a turn starts (`WORKING`) and ends (`IDLE`, or `FAILED` when the turn ended with an error, until the next turn), with the agent's reply, as a `ThreadActivity` signal to the room (`SignalThread`). A deleted reply is taken off the count. Participants are not taken back. A client that follows the feed updates its copy from the events (a `message_posted` is a reply, `turn_started` and `turn_ended` are the agent's state) and reads `GetRoom` again after a gap.
 

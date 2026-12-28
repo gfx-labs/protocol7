@@ -31,6 +31,14 @@ func (c *Client) Create(ctx context.Context, state *RoomState) (*RoomState, erro
 	}
 	state.Id = ids.New()
 	state.Created = nil
+	// A new room answers a message that mentions the agent. Rooms from before
+	// the setting have it unset, which is ALL.
+	if state.Settings == nil {
+		state.Settings = &RoomSettings{}
+	}
+	if state.Settings.AgentReplies == 0 {
+		state.Settings.AgentReplies = AgentRepliesMention
+	}
 	if _, err := c.Temporal.ExecuteWorkflow(ctx, client.StartWorkflowOptions{
 		ID: RoomWorkflowID(state.Id), TaskQueue: c.TaskQueue,
 		Memo: map[string]any{"project": state.Project, "name": state.Name},
