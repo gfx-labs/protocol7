@@ -501,7 +501,10 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 	// tool calls, a few times a second at most, and the reply when it ends.
 	post(t, client, roomID, thread, "c7p", "alice", "progress", false)
 	progressTurn := thread + "-6"
-	contains(t, live.reply(thread, 5), "working done")
+	// The reply is what came after the last tool call, not the notes before it.
+	if answer := live.reply(thread, 5); answer != "done" {
+		t.Errorf("the progress turn's reply is %q, want only the text after its tool call", answer)
+	}
 	live.ended(thread, 6)
 	var progress []*room.RoomEvent
 	_, logged := live.snapshot()

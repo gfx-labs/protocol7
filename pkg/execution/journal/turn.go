@@ -12,6 +12,10 @@ type Turn struct {
 	started bool
 	ended   bool
 	text    strings.Builder
+	// segment is the text since the last tool call, and before is the last
+	// non-empty segment that a tool call closed.
+	segment strings.Builder
+	before  string
 	result  domain.TurnResult
 }
 
@@ -44,7 +48,14 @@ func (t *Turn) Observe(event domain.SessionEvent) {
 		if len(event.Text) > room {
 			t.result.Truncated = true
 		}
-		t.text.WriteString(cut(event.Text, max(room, 0)))
+		chunk := cut(event.Text, max(room, 0))
+		t.text.WriteString(chunk)
+		t.segment.WriteString(chunk)
+	case domain.EventToolCall:
+		if strings.TrimSpace(t.segment.String()) != "" {
+			t.before = t.segment.String()
+		}
+		t.segment.Reset()
 	case domain.EventUsage:
 		t.addUsage(event.Usage)
 	case domain.EventTurnEnd:
@@ -87,5 +98,9 @@ func (t *Turn) addUsage(usage *domain.UsageEvent) {
 func (t *Turn) Result() domain.TurnResult {
 	result := t.result
 	result.Text = t.text.String()
+	result.FinalText = strings.TrimSpace(t.segment.String())
+	if result.FinalText == "" {
+		result.FinalText = strings.TrimSpace(t.before)
+	}
 	return result
 }

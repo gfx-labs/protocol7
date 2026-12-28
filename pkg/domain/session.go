@@ -190,7 +190,13 @@ type TurnResult struct {
 	Turn       string `json:"turn"`
 	StopReason string `json:"stop_reason"`
 	// Text is the agent's message text of the turn, cut to TextLimit bytes.
-	Text      string       `json:"text,omitempty"`
+	Text string `json:"text,omitempty"`
+	// FinalText is the part of Text after the turn's last tool call: what the
+	// agent said once it had finished working, without the notes it wrote
+	// between calls. When nothing came after the last call it is the last text
+	// before it. Empty when the turn has no text or the result is from before
+	// the field: use Answer.
+	FinalText string       `json:"final_text,omitempty"`
 	Truncated bool         `json:"truncated,omitempty"`
 	FirstSeq  int64        `json:"first_seq"`
 	LastSeq   int64        `json:"last_seq"`
@@ -198,6 +204,15 @@ type TurnResult struct {
 	// Usage is what the turn's model requests used. Nil when the harness
 	// reported none.
 	Usage *TurnUsage `json:"usage,omitempty"`
+}
+
+// Answer is the text that answers the turn's prompt: FinalText, or Text for a
+// result that has none.
+func (r TurnResult) Answer() string {
+	if r.FinalText != "" {
+		return r.FinalText
+	}
+	return r.Text
 }
 
 // TurnUsage sums the usage updates of one turn.
