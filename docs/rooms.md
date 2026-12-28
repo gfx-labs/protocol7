@@ -55,7 +55,7 @@ A message in the room opens a thread with that message as its root, in every set
   - `auto_mention_room`, for the member's messages that open a thread. Default **off**.
   - `auto_mention_thread`, for the member's messages in a thread. Default **on**.
 
-  When the toggle that fits a message is on, the message counts as mentioning the agent. With the defaults, a message in the room needs `@agent` and a message in a thread is answered. A member changes only their own, and only a member has any: a guest of a gateway has the defaults. The agent's reply and the log do not change: the toggle is not added to the message.
+  When the toggle that fits a message is on, the message counts as mentioning the agent. With the defaults, a message in the room needs `@agent` and a message in a thread is answered. The server applies it, not the page, so a post through a gateway behaves the same. Two members with different settings in one room get different behaviour: a message in a thread from a member who turned the thread toggle off is held as context, and gets no reply unless it mentions `@agent`. A member changes only their own, and only a member has any: a guest of a gateway has the defaults. The agent's reply and the log do not change: the toggle is not added to the message.
 - **The room's `agent_replies`** (`RoomSettings`, for owners) says whose messages the toggles are read for:
 
   | Setting | Messages that open a thread | Messages in a thread |
