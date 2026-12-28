@@ -84,6 +84,7 @@ The tools of a thread's session (`Options.Tools`) run in the thread's workflow, 
 - `Session`: the thread's open session, which is another one after an idle close, so a tool reads it at the call.
 - `Say`: a message of the agent in the thread now, in the middle of a turn, such as a question for the author. The turn's own reply is posted as before.
 - `Notify`: a message that the agent did not write, such as the result of work the thread started. It is in the log, and queued as a message that calls for a turn on behalf of a member, with the models and credentials of the latest turn, so the agent goes on from it.
+- `SignalNotify` (a `Notice`): the same for a workflow outside the thread, such as a research run that works for it: a message from a name, on behalf of a login, with an ID that makes a repeat one message. The thread knows the people it answered in this run (their `Admin` flag too), so the turn that answers a notice has the asker's identity; a run that began after a continue-as-new knows them again when they write.
 - `Hold`: keeps the thread from continuing as new while a goroutine of the workflow waits for something that a new run would lose, such as the result of a child workflow that will `Notify`.
 
 `chat.SessionSpecOf` is the session template of work that runs like a chat without being one (the placement, models, pool and a clone of each repository on the branch of its ID), and `chat.State.UseSession` lets such work give a chat's tools the session that they read.

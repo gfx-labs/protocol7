@@ -53,6 +53,10 @@ func TestThreadHooks(t *testing.T) {
 		if err := thread.Notify(ctx, &Author{Kind: AuthorAgent, Name: "robot (sub-chat)"}, Text("it is done"), alice); err != nil {
 			return out, err
 		}
+		// A workflow that works for the thread tells it with a notice, and a
+		// repeat of it is the same message.
+		run.notice(ctx, &Notice{From: "research", Text: "the record", OnBehalfOf: "alice", ID: "r1"})
+		run.notice(ctx, &Notice{From: "research", Text: "the record", OnBehalfOf: "alice", ID: "r1"})
 		release()
 		if thread.holds != 0 {
 			out.Held = -1
@@ -73,9 +77,11 @@ func TestThreadHooks(t *testing.T) {
 	require.NoError(t, env.GetWorkflowError())
 	var got seen
 	require.NoError(t, env.GetWorkflowResult(&got))
-	require.Equal(t, seen{Queue: []string{"it is done"}, OnBehalf: "alice", Admin: true, Author: "alice", Held: 1, Idle: true}, got)
+	require.Equal(t, seen{Queue: []string{"it is done", "the record"}, OnBehalf: "alice", Admin: true, Author: "alice", Held: 1, Idle: true}, got)
 
-	require.Len(t, published, 2)
+	require.Len(t, published, 4)
+	require.Equal(t, "notify-r1", published[2].GetId())
+	require.Equal(t, published[2].GetId(), published[3].GetId(), "a repeated notice is one event of the log")
 	say, notice := published[0].GetMessagePosted(), published[1].GetMessagePosted()
 	require.Equal(t, "robot", say.GetAuthor().GetName())
 	require.Equal(t, AuthorAgent, say.GetAuthor().GetKind())

@@ -79,10 +79,12 @@ type Thread struct {
 	run *threadRun
 	// author is who the running turn works for, nil between turns.
 	author *Author
-	// identities are the people that a message the agent did not write
-	// (Notify) is on behalf of, by the message's ID. They live as long as the
-	// message waits, and the run that took it answers it.
-	identities map[string]*Author
+	// known are the people that this run has answered, by login, with what
+	// navi said of them (the Admin flag). A message that someone else wrote on
+	// a member's behalf (Notify, a Notice) is answered with the identity the
+	// run knows. A run that began after a continue-as-new knows nobody until
+	// they write again, and the message is then on behalf of a bare login.
+	known map[string]*Author
 	// models and credentials are those of the latest turn, which a Notify
 	// message carries, since nobody wrote it.
 	models      []string
@@ -147,34 +149,69 @@ func (t *Thread) Say(ctx workflow.Context, parts []*Part) error {
 // member, such as the result of work that the thread started, and queues it
 // for the agent: the next turn answers it, as it answers a person's message,
 // and is on behalf of onBehalfOf, whose models and credentials are those of the
-// latest turn. It returns once the message is in the log and in the queue. Call
+// latest turn. A workflow outside the thread does it with SignalNotify. It returns once the message is in the log and in the queue. Call
 // it from a tool or a goroutine of the thread's workflow, and Hold the thread
 // while something may still notify it.
 func (t *Thread) Notify(ctx workflow.Context, from *Author, parts []*Part, onBehalfOf *Author) error {
+	return t.notify(ctx, "", from, parts, onBehalfOf)
+}
+
+// notify is Notify with a message ID that the caller chose, or "" for a new
+// one. A message with an ID that the thread has taken is not taken again.
+func (t *Thread) notify(ctx workflow.Context, id string, from *Author, parts []*Part, onBehalfOf *Author) error {
 	if len(parts) == 0 || from == nil {
 		return errors.New("notify: a message needs an author and a text")
 	}
-	id, err := newID(ctx)
-	if err != nil {
-		return err
+	event := ""
+	if id == "" {
+		var err error
+		if id, err = newID(ctx); err != nil {
+			return err
+		}
+	} else {
+		// A signal that arrives twice is one event of the log.
+		event = "notify-" + id
 	}
 	message := &RoomMessage{
 		Id: id, Room: t.state.Room, Thread: t.state.Id, Time: timestamppb.New(workflow.Now(ctx)),
 		Author: from, Parts: parts,
 	}
-	if err := publish(ctx, &RoomEvent{Room: t.state.Room, Thread: t.state.Id, Event: &naviv1.RoomEvent_MessagePosted{MessagePosted: message}}); err != nil {
+	if err := publish(ctx, &RoomEvent{Id: event, Room: t.state.Room, Thread: t.state.Id, Event: &naviv1.RoomEvent_MessagePosted{MessagePosted: message}}); err != nil {
 		return err
 	}
 	inbound := &Inbound{Message: message, Models: slices.Clone(t.models), Credentials: t.credentials}
 	if onBehalfOf != nil {
 		inbound.OnBehalfOf = onBehalfOf.Login
-		if t.identities == nil {
-			t.identities = map[string]*Author{}
-		}
-		t.identities[id] = onBehalfOf
+		t.remember(onBehalfOf)
 	}
 	t.run.take(inbound)
 	return nil
+}
+
+// remember keeps what is known of a person, for the messages that are on their
+// behalf.
+func (t *Thread) remember(who *Author) {
+	if who.GetLogin() == "" {
+		return
+	}
+	if t.known == nil {
+		t.known = map[string]*Author{}
+	}
+	t.known[who.Login] = who
+}
+
+// Notice is the payload of SignalNotify: a workflow that works for a thread,
+// such as a research run, tells it what it found, as a message in the log and
+// as a message that calls for the agent's next turn on behalf of a member.
+type Notice struct {
+	// From is the name the message is shown under, such as "research".
+	From string `json:"from"`
+	// Text is the message, in Markdown.
+	Text string `json:"text"`
+	// OnBehalfOf is the login of the member whose request the work was.
+	OnBehalfOf string `json:"on_behalf_of,omitempty"`
+	// ID makes a repeated signal one message. Empty makes each its own.
+	ID string `json:"id,omitempty"`
 }
 
 // Hold keeps the thread from continuing as new on a newer worker build until

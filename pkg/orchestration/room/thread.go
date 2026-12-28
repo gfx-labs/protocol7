@@ -107,6 +107,7 @@ func (t *threadRun) run(ctx workflow.Context) error {
 	stops := workflow.GetSignalChannel(ctx, SignalStop)
 	edits := workflow.GetSignalChannel(ctx, SignalEdit)
 	deletes := workflow.GetSignalChannel(ctx, SignalDelete)
+	notices := workflow.GetSignalChannel(ctx, SignalNotify)
 	// Signals are taken as they arrive, also while a turn runs, so that the
 	// state always shows what waits.
 	workflow.Go(ctx, func(ctx workflow.Context) {
@@ -115,6 +116,15 @@ func (t *threadRun) run(ctx workflow.Context) error {
 		onReceive(ctx, selector, stops, t.stop)
 		onReceive(ctx, selector, edits, func(request *EditMessageRequest) { t.edit(ctx, request) })
 		onReceive(ctx, selector, deletes, t.remove)
+		onReceive(ctx, selector, notices, func(notice *Notice) {
+			// The post is an activity, so it runs beside the loop and does
+			// not hold up the signals behind it.
+			t.view.holds++
+			workflow.Go(ctx, func(ctx workflow.Context) {
+				defer func() { t.view.holds-- }()
+				t.notice(ctx, notice)
+			})
+		})
 		cancelled := false
 		selector.AddReceive(ctx.Done(), func(workflow.ReceiveChannel, bool) { cancelled = true })
 		for !cancelled {
@@ -155,6 +165,7 @@ func (t *threadRun) run(ctx workflow.Context) error {
 				drain(stops, t.stop)
 				drain(edits, func(request *EditMessageRequest) { t.edit(ctx, request) })
 				drain(deletes, t.remove)
+				drain(notices, func(notice *Notice) { t.notice(ctx, notice) })
 				if !t.closing && !t.waiting() {
 					t.syncSession()
 					return upgrade.ContinueAsNew(ctx, ThreadWorkflowName, state)
@@ -304,6 +315,7 @@ func (t *threadRun) answer(ctx workflow.Context) {
 	state.Queue = nil
 	lead := queue[slices.IndexFunc(queue, calls)]
 	who := t.identity(lead)
+	t.view.remember(who)
 	t.view.author, t.view.models, t.view.credentials = who, slices.Clone(lead.Models), lead.Credentials
 	defer func() { t.view.author = nil }()
 	state.Turns++
@@ -378,9 +390,6 @@ func (t *threadRun) answer(ctx workflow.Context) {
 		}
 	}
 	state.CurrentTurn, state.Credentials = "", ""
-	for _, queued := range queue {
-		delete(t.view.identities, queued.Message.GetId())
-	}
 	state.LastActive = timestamppb.New(workflow.Now(ctx))
 	t.syncSession()
 	// The thread is done with the turn before the room hears of it.
@@ -456,14 +465,36 @@ func (t *threadRun) runTurn(turnCtx, ctx workflow.Context, turnID string, lead *
 // author, except for a message that someone else said on a member's behalf: the
 // copy that roots a fork, and a Notify message.
 func (t *threadRun) identity(lead *Inbound) *Author {
-	if who := t.view.identities[lead.Message.GetId()]; who != nil {
-		return who
-	}
 	author := lead.Message.GetAuthor()
 	if lead.OnBehalfOf != "" && author.GetLogin() != lead.OnBehalfOf {
+		if who := t.view.known[lead.OnBehalfOf]; who != nil {
+			return who
+		}
 		return &Author{Kind: AuthorHuman, Login: lead.OnBehalfOf}
 	}
 	return author
+}
+
+// notice posts what a workflow sent with SignalNotify.
+func (t *threadRun) notice(ctx workflow.Context, notice *Notice) {
+	if strings.TrimSpace(notice.Text) == "" {
+		return
+	}
+	name := notice.From
+	if name == "" {
+		name = t.options.Agent
+	}
+	message := &Author{Kind: AuthorAgent, Name: name}
+	var on *Author
+	if notice.OnBehalfOf != "" {
+		on = t.view.known[notice.OnBehalfOf]
+		if on == nil {
+			on = &Author{Kind: AuthorHuman, Login: notice.OnBehalfOf}
+		}
+	}
+	if err := t.view.notify(ctx, notice.ID, message, Text(notice.Text), on); err != nil {
+		workflow.GetLogger(ctx).Warn("post a notice", "thread", t.state.Id, "from", name, "error", err)
+	}
 }
 
 // prompt asks the app for the turn's text. lost is BriefLost when the turn
