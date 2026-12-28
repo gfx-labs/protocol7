@@ -98,8 +98,9 @@ func (t *Turn) addUsage(usage *domain.UsageEvent) {
 func (t *Turn) Result() domain.TurnResult {
 	result := t.result
 	result.Text = t.text.String()
-	if result.FinalText = t.segment.String(); strings.TrimSpace(result.FinalText) == "" {
-		result.FinalText = t.before
+	result.FinalText = strings.TrimSpace(t.segment.String())
+	if result.FinalText == "" {
+		result.FinalText = strings.TrimSpace(t.before)
 	}
 	return result
 }
