@@ -104,6 +104,17 @@ type Thread struct {
 	local any
 }
 
+// ViewOf is a Thread that no workflow run serves, with the author of a turn
+// that runs, for an app's tests of its tools and hooks inside a test workflow
+// environment. It has no session. Say and Notify publish through the room's
+// activity as a thread's do, and a message that Notify queues is in
+// state.Queue.
+func ViewOf(state *ThreadState, agent string, author *Author) *Thread {
+	run := &threadRun{state: state, options: Options{Agent: agent}}
+	run.view = &Thread{state: state, run: run, author: author}
+	return run.view
+}
+
 // Room is the ID of the thread's room.
 func (t *Thread) Room() string { return t.state.Room }
 
