@@ -249,6 +249,13 @@ func NewState(start *navi.ChatState) *State {
 // OpenSession is the run's open session, nil before it opens.
 func (s *State) OpenSession() *p7.Session { return s.session }
 
+// UseSession records the open session of work that is not a chat but keeps a
+// State of its own for a chat's tools to read, such as a room's thread. The
+// owner calls it with the session it has before each tool call, since the
+// session may be another after it was closed and opened again. A chat's own
+// run does this itself.
+func (s *State) UseSession(session *p7.Session) { s.session = session }
+
 // syncSession records the open session in the ChatState.
 func (s *State) syncSession() { s.Session = navi.SessionMessage(s.session) }
 

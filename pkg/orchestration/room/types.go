@@ -132,6 +132,9 @@ const (
 	// EditMessageRequest and a DeleteMessageRequest).
 	SignalEdit   = "edit"
 	SignalDelete = "delete"
+	// SignalNotify gives a thread a message from the workflow that works for
+	// it (a Notice). It is in the log and the agent answers it, as Notify does.
+	SignalNotify = "notify"
 	// SignalThread tells the room what a thread's agent does (a
 	// ThreadActivity). A thread sends it when a turn starts and when it ends.
 	SignalThread = "thread-activity"

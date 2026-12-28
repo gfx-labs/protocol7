@@ -67,7 +67,8 @@ func NewThread(options Options) func(workflow.Context, *ThreadState) error {
 		if state == nil || state.Id == "" || state.Room == "" {
 			return errors.New("a thread needs an ID and a room")
 		}
-		run := &threadRun{state: state, options: options, view: &Thread{state: state}, session: navi.SessionOf(state.Session)}
+		run := &threadRun{state: state, options: options, session: navi.SessionOf(state.Session)}
+		run.view = &Thread{state: state, run: run}
 		return run.run(ctx)
 	}
 }
@@ -106,6 +107,8 @@ func (t *threadRun) run(ctx workflow.Context) error {
 	stops := workflow.GetSignalChannel(ctx, SignalStop)
 	edits := workflow.GetSignalChannel(ctx, SignalEdit)
 	deletes := workflow.GetSignalChannel(ctx, SignalDelete)
+	notices := workflow.GetSignalChannel(ctx, SignalNotify)
+	reports := workflow.GetSignalChannel(ctx, navi.SignalReport)
 	// Signals are taken as they arrive, also while a turn runs, so that the
 	// state always shows what waits.
 	workflow.Go(ctx, func(ctx workflow.Context) {
@@ -114,6 +117,25 @@ func (t *threadRun) run(ctx workflow.Context) error {
 		onReceive(ctx, selector, stops, t.stop)
 		onReceive(ctx, selector, edits, func(request *EditMessageRequest) { t.edit(ctx, request) })
 		onReceive(ctx, selector, deletes, t.remove)
+		onReceive(ctx, selector, notices, func(notice *Notice) {
+			// The post is an activity, so it runs beside the loop and does
+			// not hold up the signals behind it.
+			t.view.holds++
+			workflow.Go(ctx, func(ctx workflow.Context) {
+				defer func() { t.view.holds-- }()
+				t.notice(ctx, notice)
+			})
+		})
+		onReceive(ctx, selector, reports, func(report *navi.Report) {
+			if t.options.Report == nil {
+				return
+			}
+			t.view.holds++
+			workflow.Go(ctx, func(ctx workflow.Context) {
+				defer func() { t.view.holds-- }()
+				t.options.Report(ctx, t.view, report)
+			})
+		})
 		cancelled := false
 		selector.AddReceive(ctx.Done(), func(workflow.ReceiveChannel, bool) { cancelled = true })
 		for !cancelled {
@@ -142,7 +164,7 @@ func (t *threadRun) run(ctx workflow.Context) error {
 			if t.session != nil && t.idleRemaining(ctx) <= 0 {
 				t.closeIdle(ctx)
 			}
-			if upgrade.Due(ctx) {
+			if upgrade.Due(ctx) && t.view.holds == 0 {
 				// No turn runs, so no tool call is expected. One that is still
 				// being answered finishes first.
 				if err := workflow.Await(ctx, func() bool { return workflow.AllHandlersFinished(ctx) }); err != nil {
@@ -154,7 +176,13 @@ func (t *threadRun) run(ctx workflow.Context) error {
 				drain(stops, t.stop)
 				drain(edits, func(request *EditMessageRequest) { t.edit(ctx, request) })
 				drain(deletes, t.remove)
-				if !t.closing && !t.waiting() {
+				drain(notices, func(notice *Notice) { t.notice(ctx, notice) })
+				if t.options.Report != nil {
+					drain(reports, func(report *navi.Report) { t.options.Report(ctx, t.view, report) })
+				}
+				// A hook that started while the handlers finished holds the
+				// thread, and what it will post would be lost: look again.
+				if !t.closing && !t.waiting() && t.view.holds == 0 {
 					t.syncSession()
 					return upgrade.ContinueAsNew(ctx, ThreadWorkflowName, state)
 				}
@@ -302,6 +330,10 @@ func (t *threadRun) answer(ctx workflow.Context) {
 	queue := state.Queue
 	state.Queue = nil
 	lead := queue[slices.IndexFunc(queue, calls)]
+	who := t.identity(lead)
+	t.view.remember(who)
+	t.view.author, t.view.models, t.view.credentials = who, slices.Clone(lead.Models), lead.Credentials
+	defer func() { t.view.author = nil }()
 	state.Turns++
 	turnID := fmt.Sprintf("%s-%d", state.Id, state.Turns)
 	state.CurrentTurn, state.Credentials, state.Status = turnID, lead.Credentials, StatusRunning
@@ -445,17 +477,49 @@ func (t *threadRun) runTurn(turnCtx, ctx workflow.Context, turnID string, lead *
 	return p7.PromptText(turnCtx, t.session, request)
 }
 
+// identity is who a turn that starts with lead works for: the message's
+// author, except for a message that someone else said on a member's behalf: the
+// copy that roots a fork, and a Notify message.
+func (t *threadRun) identity(lead *Inbound) *Author {
+	author := lead.Message.GetAuthor()
+	if lead.OnBehalfOf != "" && author.GetLogin() != lead.OnBehalfOf {
+		if who := t.view.known[lead.OnBehalfOf]; who != nil {
+			return who
+		}
+		return &Author{Kind: AuthorHuman, Login: lead.OnBehalfOf}
+	}
+	return author
+}
+
+// notice posts what a workflow sent with SignalNotify.
+func (t *threadRun) notice(ctx workflow.Context, notice *Notice) {
+	if strings.TrimSpace(notice.Text) == "" {
+		return
+	}
+	name := notice.From
+	if name == "" {
+		name = t.options.Agent
+	}
+	message := &Author{Kind: AuthorAgent, Name: name}
+	var on *Author
+	if notice.OnBehalfOf != "" {
+		on = t.view.known[notice.OnBehalfOf]
+		if on == nil {
+			on = &Author{Kind: AuthorHuman, Login: notice.OnBehalfOf}
+		}
+	}
+	if err := t.view.notify(ctx, notice.ID, message, Text(notice.Text), on); err != nil {
+		workflow.GetLogger(ctx).Warn("post a notice", "thread", t.state.Id, "from", name, "error", err)
+	}
+}
+
 // prompt asks the app for the turn's text. lost is BriefLost when the turn
 // runs again in a conversation that replaced a lost one.
 func (t *threadRun) prompt(ctx workflow.Context, turnID string, lead *Inbound, messages []*RoomMessage, reason BriefReason) (p7.TextPrompt, error) {
 	state := t.state
 	turn := &Turn{
-		Room: state.Room, Thread: state.Id, Messages: messages, Identity: lead.Message.GetAuthor(),
+		Room: state.Room, Thread: state.Id, Messages: messages, Identity: t.identity(lead),
 		Models: slices.Clone(lead.Models), Credentials: lead.Credentials, NewConversation: !state.Briefed,
-	}
-	if lead.OnBehalfOf != "" && turn.Identity.GetLogin() != lead.OnBehalfOf {
-		// The copy that roots a fork is said by someone else.
-		turn.Identity = &Author{Kind: AuthorHuman, Login: lead.OnBehalfOf}
 	}
 	if turn.NewConversation {
 		switch {

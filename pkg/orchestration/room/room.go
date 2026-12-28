@@ -221,7 +221,7 @@ func resolve(state *RoomState, by *Author, minimum Role) (*identity, error) {
 		if !by.Admin && rank(member.Role) < rank(minimum) {
 			return nil, fmt.Errorf("%s is a %s of the room and may not do this", member.Login, member.Role)
 		}
-		found.author = &Author{Kind: AuthorHuman, Login: member.Login, Name: first(member.Name, by.Name), Platform: by.Platform, Account: by.Account}
+		found.author = &Author{Kind: AuthorHuman, Login: member.Login, Name: first(member.Name, by.Name), Platform: by.Platform, Account: by.Account, Admin: by.Admin}
 		if len(member.Models) > 0 {
 			found.models = slices.Clone(member.Models)
 		}
@@ -230,7 +230,7 @@ func resolve(state *RoomState, by *Author, minimum Role) (*identity, error) {
 		}
 		found.onBehalf = member.Login
 	case by.Admin && by.Login != "":
-		found.author = &Author{Kind: AuthorHuman, Login: by.Login, Name: by.Name}
+		found.author = &Author{Kind: AuthorHuman, Login: by.Login, Name: by.Name, Admin: true}
 		found.onBehalf = by.Login
 	case by.Admin:
 		return nil, errors.New("an admin must name their login")

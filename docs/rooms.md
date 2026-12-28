@@ -78,6 +78,21 @@ Each thread owns one ACP session opened with `p7.OpenSession`, with the app's `S
 
 The first proposal said that a message to a thread whose session was closed reopens it from its snapshot. That does not work: `Session.Close` marks the session closed for good and deletes its snapshot (`Manager.Close`), and opening a closed session fails. So a session that was closed for idleness is gone with its workspace, and the next message opens a new session from the template and briefs it with the thread's last exchanges (`Briefing{Reason: BriefIdle}`, at most 8 exchanges of 1200 bytes each, kept in `ThreadState.history`). Work that was not pushed is lost, as with any closed session. A session that is lost while open (a turn fails with `p7.IsSessionNotFound`) is reopened with `Session.Reopen`, which restores its snapshot if one exists, and otherwise starts a new conversation that is briefed the same way (`BriefLost`), as `chat` does. Keeping a workspace across an idle close needs a way to park a session and keep its snapshot, which p7 does not have.
 
+### What a thread's tools can reach
+
+The tools of a thread's session (`Options.Tools`) run in the thread's workflow, so they reach the thread through `room.Thread`. It is the same value for the whole run, so a tool made once reads it at each call:
+
+- `ID`, `Room` and `Project`: stable, so a tool can name a workspace, a branch or a pull request after the thread.
+- `Author`: who the running turn works for, the author of the first message that called for it (with the `Admin` flag navi set), or the member that a `Notify` message is on behalf of. Nil between turns. It is how a tool says who asked, and whom it answers.
+- `Session`: the thread's open session, which is another one after an idle close, so a tool reads it at the call.
+- `Say`: a message of the agent in the thread now, in the middle of a turn, such as a question for the author. The turn's own reply is posted as before.
+- `Notify`: a message that the agent did not write, such as the result of work the thread started. It is in the log, and queued as a message that calls for a turn on behalf of a member, with the models and credentials of the latest turn, so the agent goes on from it.
+- `SignalNotify` (a `Notice`): the same for a workflow outside the thread, such as a research run that works for it: a message from a name, on behalf of a login, with an ID that makes a repeat one message. The thread knows the people it answered in this run (their `Admin` flag too), so the turn that answers a notice has the asker's identity; a run that began after a continue-as-new knows them again when they write.
+- `Options.Report`: what a chat that the thread's tools started reports (`navi.SignalReport`, sent to the chat's `Request.Owner`, which is the thread's workflow ID). It runs in a goroutine of the thread's workflow, so it may run activities and `Notify` the agent, and the thread does not continue as new meanwhile.
+- `Hold`: keeps the thread from continuing as new while a goroutine of the workflow waits for something that a new run would lose, such as the result of a child workflow that will `Notify`.
+
+`chat.SessionSpecOf` is the session template of work that runs like a chat without being one (the placement, models, pool and a clone of each repository on the branch of its ID), and `chat.State.UseSession` lets such work give a chat's tools the session that they read.
+
 ### Forking
 
 `ForkThread(thread, message)` opens a new thread whose root is a copy of `message`, with `forked_from` set to the source thread and message. Its session is opened from the source thread's latest snapshot (the workspace), and its first prompt carries the source thread's messages up to `message` as context. ACP's session fork is not used: it is unstable and not every harness implements it. When it is, the brief can be replaced by a fork of the conversation itself.
