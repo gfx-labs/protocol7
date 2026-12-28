@@ -126,6 +126,11 @@ func Room(ctx workflow.Context, state *RoomState) error {
 	}); err != nil {
 		return err
 	}
+	if err := workflow.SetUpdateHandlerWithOptions(ctx, UpdatePreferences, run.setPreferences, workflow.UpdateHandlerOptions{
+		Validator: run.validatePreferences,
+	}); err != nil {
+		return err
+	}
 	if err := workflow.SetUpdateHandlerWithOptions(ctx, UpdateRead, run.markRead, workflow.UpdateHandlerOptions{
 		Validator: run.validateMarkRead,
 	}); err != nil {
@@ -321,7 +326,9 @@ func (r *roomRun) post(ctx workflow.Context, request *PostMessageRequest) (*Post
 	}
 	ensureReads(r.state, message.Time.AsTime())
 	ref := r.thread(request.Thread)
-	wake := wakes(r.state.Settings, ref, request.Parts, request.Quiet)
+	// The room applies the author's preferences, so a post through a gateway
+	// has the effect of one from navi.
+	wake := wakes(r.state.Settings, preferencesOf(r.state, who.author.GetLogin()), ref, request.Parts, request.Quiet)
 	inbound := r.inbound(message, who, !wake && !request.Quiet)
 	if request.Thread != "" {
 		if err := publish(ctx, &RoomEvent{Room: r.state.Id, Thread: request.Thread, Event: &naviv1.RoomEvent_MessagePosted{MessagePosted: message}}); err != nil {
@@ -581,7 +588,7 @@ func (r *roomRun) update(ctx workflow.Context, request *UpdateRoomRequest) (*Roo
 	next.Threads, next.Recent, next.Created = r.state.Threads, r.state.Recent, r.state.Created
 	// A member who is new counts from now, and one who left takes their
 	// read state with them.
-	forgetReads(next)
+	forgetMembers(next)
 	ensureReads(next, workflow.Now(ctx))
 	r.state = next
 	if err := r.publishChange(ctx); err != nil {
@@ -815,4 +822,42 @@ func (r *roomRun) markRead(ctx workflow.Context, request *MarkReadRequest) (*Unr
 	}
 	advance(r.state, login, request.Thread, cursor)
 	return UnreadOf(r.state, login), nil
+}
+
+func (r *roomRun) validatePreferences(_ workflow.Context, request *SetMemberPreferencesRequest) error {
+	who, err := resolve(r.state, request.GetAuthor(), RoleViewer)
+	if err != nil {
+		return err
+	}
+	if findMember(r.state, func(member *Member) bool { return strings.EqualFold(member.Login, who.author.GetLogin()) }) == nil {
+		return errors.New("only a member of the room has preferences in it")
+	}
+	return nil
+}
+
+// setPreferences changes what a member chose for themselves. A value the
+// request leaves unset stays as it was. It is the member's own: the author is
+// whoever asks.
+func (r *roomRun) setPreferences(_ workflow.Context, request *SetMemberPreferencesRequest) (*MemberPreferences, error) {
+	who, err := resolve(r.state, request.Author, RoleViewer)
+	if err != nil {
+		return nil, err
+	}
+	member := findMember(r.state, func(member *Member) bool { return strings.EqualFold(member.Login, who.author.GetLogin()) })
+	if member == nil {
+		return nil, errors.New("only a member of the room has preferences in it")
+	}
+	index := slices.IndexFunc(r.state.Preferences, func(known *MemberPreferences) bool { return strings.EqualFold(known.Login, member.Login) })
+	if index < 0 {
+		r.state.Preferences = append(r.state.Preferences, &MemberPreferences{Login: member.Login})
+		index = len(r.state.Preferences) - 1
+	}
+	chosen := r.state.Preferences[index]
+	if request.AutoMentionRoom != nil {
+		chosen.AutoMentionRoom = request.AutoMentionRoom
+	}
+	if request.AutoMentionThread != nil {
+		chosen.AutoMentionThread = request.AutoMentionThread
+	}
+	return preferencesOf(r.state, member.Login), nil
 }

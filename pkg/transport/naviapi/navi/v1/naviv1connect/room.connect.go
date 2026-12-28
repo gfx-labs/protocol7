@@ -50,6 +50,9 @@ const (
 	RoomServiceAddReactionProcedure = "/navi.v1.RoomService/AddReaction"
 	// RoomServiceRemoveReactionProcedure is the procedure name of the RoomService's RemoveReaction RPC.
 	RoomServiceRemoveReactionProcedure = "/navi.v1.RoomService/RemoveReaction"
+	// RoomServiceSetMemberPreferencesProcedure is the procedure name of the RoomService's
+	// SetMemberPreferences RPC.
+	RoomServiceSetMemberPreferencesProcedure = "/navi.v1.RoomService/SetMemberPreferences"
 	// RoomServiceMarkReadProcedure is the procedure name of the RoomService's MarkRead RPC.
 	RoomServiceMarkReadProcedure = "/navi.v1.RoomService/MarkRead"
 	// RoomServiceTypingProcedure is the procedure name of the RoomService's Typing RPC.
@@ -154,6 +157,13 @@ var (
 			Procedure:  RoomServiceRemoveReactionProcedure,
 		}
 	})
+	roomServiceSetMemberPreferencesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_navi_v1_room_proto.Services().ByName("RoomService").Methods().ByName("SetMemberPreferences"),
+			Procedure:  RoomServiceSetMemberPreferencesProcedure,
+		}
+	})
 	roomServiceMarkReadSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -210,6 +220,8 @@ type RoomServiceClient interface {
 	AddReaction(context.Context, *v1.AddReactionRequest) (*v1.AddReactionResponse, error)
 	// RemoveReaction takes the caller's reaction off a message.
 	RemoveReaction(context.Context, *v1.RemoveReactionRequest) (*v1.RemoveReactionResponse, error)
+	// SetMemberPreferences changes the caller's own preferences in a room.
+	SetMemberPreferences(context.Context, *v1.SetMemberPreferencesRequest) (*v1.SetMemberPreferencesResponse, error)
 	// MarkRead moves the caller's read cursor in a thread, or in the room's
 	// timeline.
 	MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error)
@@ -280,6 +292,8 @@ type RoomServiceHandler interface {
 	AddReaction(context.Context, *v1.AddReactionRequest) (*v1.AddReactionResponse, error)
 	// RemoveReaction takes the caller's reaction off a message.
 	RemoveReaction(context.Context, *v1.RemoveReactionRequest) (*v1.RemoveReactionResponse, error)
+	// SetMemberPreferences changes the caller's own preferences in a room.
+	SetMemberPreferences(context.Context, *v1.SetMemberPreferencesRequest) (*v1.SetMemberPreferencesResponse, error)
 	// MarkRead moves the caller's read cursor in a thread, or in the room's
 	// timeline.
 	MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error)
@@ -309,6 +323,7 @@ func RegisterRoomServiceHandler(server *connect.Server, svc RoomServiceHandler) 
 		connect.Method{Spec: roomServiceFeedSpec(), Handler: adapter.feed},
 		connect.Method{Spec: roomServiceAddReactionSpec(), Handler: adapter.addReaction},
 		connect.Method{Spec: roomServiceRemoveReactionSpec(), Handler: adapter.removeReaction},
+		connect.Method{Spec: roomServiceSetMemberPreferencesSpec(), Handler: adapter.setMemberPreferences},
 		connect.Method{Spec: roomServiceMarkReadSpec(), Handler: adapter.markRead},
 		connect.Method{Spec: roomServiceTypingSpec(), Handler: adapter.typing},
 		connect.Method{Spec: roomServiceListRoomCandidatesSpec(), Handler: adapter.listRoomCandidates},
@@ -383,6 +398,10 @@ func (UnimplementedRoomServiceHandler) AddReaction(context.Context, *v1.AddReact
 
 func (UnimplementedRoomServiceHandler) RemoveReaction(context.Context, *v1.RemoveReactionRequest) (*v1.RemoveReactionResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "navi.v1.RoomService.RemoveReaction is not implemented")
+}
+
+func (UnimplementedRoomServiceHandler) SetMemberPreferences(context.Context, *v1.SetMemberPreferencesRequest) (*v1.SetMemberPreferencesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "navi.v1.RoomService.SetMemberPreferences is not implemented")
 }
 
 func (UnimplementedRoomServiceHandler) MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error) {
@@ -500,6 +519,14 @@ func (c *roomServiceClient) AddReaction(ctx context.Context, req *v1.AddReaction
 func (c *roomServiceClient) RemoveReaction(ctx context.Context, req *v1.RemoveReactionRequest) (*v1.RemoveReactionResponse, error) {
 	var res v1.RemoveReactionResponse
 	if err := c.client.CallUnary(ctx, roomServiceRemoveReactionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *roomServiceClient) SetMemberPreferences(ctx context.Context, req *v1.SetMemberPreferencesRequest) (*v1.SetMemberPreferencesResponse, error) {
+	var res v1.SetMemberPreferencesResponse
+	if err := c.client.CallUnary(ctx, roomServiceSetMemberPreferencesSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -677,6 +704,18 @@ func (h roomServiceHandler) removeReaction(ctx context.Context, _ connect.Spec, 
 		return err
 	}
 	res, err := h.svc.RemoveReaction(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h roomServiceHandler) setMemberPreferences(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.SetMemberPreferencesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.SetMemberPreferences(ctx, &req)
 	if err != nil {
 		return err
 	}

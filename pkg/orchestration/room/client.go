@@ -152,6 +152,16 @@ func (c *Client) MarkRead(ctx context.Context, request *MarkReadRequest) (*Unrea
 	return unread, nil
 }
 
+// SetPreferences changes the caller's own preferences in a room and returns
+// them, with both values set.
+func (c *Client) SetPreferences(ctx context.Context, request *SetMemberPreferencesRequest) (*MemberPreferences, error) {
+	var chosen *MemberPreferences
+	if err := c.update(ctx, request.Room, UpdatePreferences, request, &chosen); err != nil {
+		return nil, err
+	}
+	return chosen, nil
+}
+
 // MaxRooms bounds what List returns.
 const MaxRooms = 500
 

@@ -51,11 +51,14 @@ func ensureReads(state *RoomState, at time.Time) {
 	}
 }
 
-// forgetReads drops the read state of logins who are no longer members.
-func forgetReads(state *RoomState) {
-	state.Reads = slices.DeleteFunc(state.Reads, func(read *MemberRead) bool {
-		return !slices.ContainsFunc(state.Members, func(member *Member) bool { return strings.EqualFold(member.Login, read.Login) })
-	})
+// forgetMembers drops the read state and the preferences of logins who are no
+// longer members.
+func forgetMembers(state *RoomState) {
+	isMember := func(login string) bool {
+		return slices.ContainsFunc(state.Members, func(member *Member) bool { return strings.EqualFold(member.Login, login) })
+	}
+	state.Reads = slices.DeleteFunc(state.Reads, func(read *MemberRead) bool { return !isMember(read.Login) })
+	state.Preferences = slices.DeleteFunc(state.Preferences, func(chosen *MemberPreferences) bool { return !isMember(chosen.Login) })
 }
 
 // later is the later of two times, where the zero time is the earliest.
@@ -163,13 +166,13 @@ func UnreadOf(state *RoomState, login string) *Unread {
 	return unread
 }
 
-// View is the room as one member may read it: without the read state of the
-// members and the thread activity that it is counted from, and with what
-// that member has not read. The room workflow's own state holds both.
+// View is the room as one member may read it: without the read state and the
+// preferences of the members and the thread activity that unread is counted
+// from, and with what that member has not read (PreferencesOf has their own). The room workflow's own state holds both.
 func View(state *RoomState, login string) (*RoomState, *Unread) {
 	unread := UnreadOf(state, login)
 	view := proto.Clone(state).(*RoomState)
-	view.Reads = nil
+	view.Reads, view.Preferences = nil, nil
 	for _, ref := range view.Threads {
 		ref.Activity = nil
 	}

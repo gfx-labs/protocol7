@@ -46,21 +46,31 @@ This uses the NATS JetStream deployment that already carries session frames (`pk
 
 ### Who answers
 
-A message in the room opens a thread with that message as its root, in every setting. The room's `agent_replies` (`RoomSettings`) says whether the agent answers a message that **opens** a thread:
+A message in the room opens a thread with that message as its root, in every setting. One rule says whether the agent answers a message, wherever the message comes from (navi or a gateway, since the room workflow applies it):
 
-| Setting | A message that opens a thread |
-|---|---|
-| `MENTION` (the default of a new room) | wakes the agent only if it mentions it |
-| `ALL` (unset, so every room from before the setting) | wakes it |
-| `OFF` | wakes nothing, and the agent answers nothing in the room's threads either |
+> The agent answers a message that **mentions it**, explicitly or through its author's auto-mention preference, unless the message is `quiet`.
 
-A message mentions the agent with a `Mention` part whose login is `agent` (or the room's `agent_handle`), or with `@agent` in its markdown (not inside a longer name or an address). `Client.Create` gives a room that has no setting `MENTION`; a room that exists keeps its unset value, which is `ALL`. An update of the room's settings that leaves `agent_replies` unset leaves it as it was.
+- **Explicit mention.** A `Mention` part whose login is `agent` (or the room's `agent_handle`), or `@agent` in the markdown (not inside a longer name or an address). It works whatever the preferences are.
+- **Auto-mention preference.** Each member has two toggles in each room (`MemberPreferences`), kept in the room workflow's state (`RoomState.preferences`), changed with the room update `set-preferences` (`SetMemberPreferences`) and read with `GetRoom` (`preferences`, both values set):
+  - `auto_mention_room`, for the member's messages that open a thread. Default **off**.
+  - `auto_mention_thread`, for the member's messages in a thread. Default **on**.
 
-**In a thread the agent answers every message**, whether or not the message mentions it, and whether or not the root did. There is no state of the agent having been brought into a thread and no mention rule inside one. Only `OFF` stops it, and a `quiet` message opts a single message out (in Discord, a message that starts with a configured prefix, for example `//`).
+  When the toggle that fits a message is on, the message counts as mentioning the agent. With the defaults, a message in the room needs `@agent` and a message in a thread is answered. A member changes only their own, and only a member has any: a guest of a gateway has the defaults. The agent's reply and the log do not change: the toggle is not added to the message.
+- **The room's `agent_replies`** (`RoomSettings`, for owners) says whose messages the toggles are read for:
 
-- A top-level message that does not wake the agent still has its thread, so people can reply in it. The thread's workflow keeps that root, marked `Inbound.hold`, with the quiet messages. The first reply wakes the agent, and the turn is given the root as context: `Turn.Messages` lists it in order with `Quiet` set (on the prompt's copy; the log keeps the message as it was), so `Asked` leaves it out and an app that shows quiet messages as context shows it too. A thread keeps the root and its latest 200 held messages.
-- Messages that wake the agent and arrive during a turn are answered together in the next turn, each with its author, so two people typing at once get one reply. The turn's identity is the first message that woke it.
-- A fork asks the agent again, unless the room is `OFF`.
+  | Setting | Messages that open a thread | Messages in a thread |
+  |---|---|---|
+  | `MENTION` (the default of a new room) | the author's `auto_mention_room` | the author's `auto_mention_thread` |
+  | `ALL` (unset, so every room from before the setting) | count as mentioning, for every member | the author's `auto_mention_thread` |
+  | `OFF` | none | none |
+
+  So a room from before the setting, whose members chose nothing, behaves as it did: every message is answered. `Client.Create` gives a room that has no setting `MENTION`. An update of the room's settings that leaves `agent_replies` unset leaves it as it was.
+- A `quiet` message never calls for an answer, whatever it mentions and whatever its author chose (in Discord, a message that starts with a configured prefix, for example `//`).
+- A fork asks the agent again, as the forker's own gesture, and so does not depend on the toggles, unless the room is `OFF`.
+
+A message that does not call for an answer is still in its thread. The thread's workflow keeps it, marked `Inbound.hold`, with the quiet messages, and the next turn is given it as context: `Turn.Messages` lists it in order with `Quiet` set (on the prompt's copy; the log keeps the message as it was), so `Asked` leaves it out and an app that shows quiet messages as context shows it too. This is how the agent that is woken by the first answered reply of a thread knows the root and what was said before. A thread keeps the root and its latest 200 held messages.
+
+Messages that call for an answer and arrive during a turn are answered together in the next turn, each with its author, so two people typing at once get one reply. The turn's identity is the first message that called for it.
 
 ### Sessions
 
@@ -137,6 +147,7 @@ service RoomService {
   rpc AddReaction(AddReactionRequest) returns (AddReactionResponse);
   rpc RemoveReaction(RemoveReactionRequest) returns (RemoveReactionResponse);
   rpc MarkRead(MarkReadRequest) returns (MarkReadResponse);
+  rpc SetMemberPreferences(SetMemberPreferencesRequest) returns (SetMemberPreferencesResponse); // the caller's own
   rpc Typing(TypingRequest) returns (TypingResponse);                    // ephemeral, not in the log
   rpc ListRoomCandidates(ListRoomCandidatesRequest) returns (ListRoomCandidatesResponse);
 }
@@ -232,7 +243,7 @@ func Room(ctx workflow.Context, state *RoomState) error
 func NewThread(options Options) func(ctx workflow.Context, state *ThreadState) error
 ```
 
-The room takes updates `post`, `fork`, `update-room`, `stop`, `edit-message`, `delete-message`, `add-reaction`, `remove-reaction` and `mark-read`, and the signal `thread-activity` from its threads. `post` without a thread allocates the thread ID, publishes the message, starts the thread child and returns the thread and message IDs. `post` to a thread is forwarded to the thread child as a signal (a workflow cannot send another an update) and returns once the signal is delivered, not when the reply is done. The thread is started with `ParentClosePolicy` abandon and signalled by ID, so it outlives the room's continue-as-new. Each update checks `client_id` against the room's recent IDs before doing anything, so a retry after a timeout returns the first result.
+The room takes updates `post`, `fork`, `update-room`, `stop`, `edit-message`, `delete-message`, `add-reaction`, `remove-reaction`, `mark-read` and `set-preferences`, and the signal `thread-activity` from its threads. `post` without a thread allocates the thread ID, publishes the message, starts the thread child and returns the thread and message IDs. `post` to a thread is forwarded to the thread child as a signal (a workflow cannot send another an update) and returns once the signal is delivered, not when the reply is done. The thread is started with `ParentClosePolicy` abandon and signalled by ID, so it outlives the room's continue-as-new. Each update checks `client_id` against the room's recent IDs before doing anything, so a retry after a timeout returns the first result.
 
 Events are published by an activity in the workflow that made the change, with the event ID (recorded in history before the publish) as the JetStream message ID. JetStream drops a copy only within its duplicate window, so readers also drop an event whose ID they have already applied (`stream.Rooms.Read` keeps the last 4096 IDs of the read). A reader that resumes from a cursor cannot know the IDs before it, so a copy stored after the window and read after the cursor would pass twice. A publish retries for seconds, far inside the window of ten minutes, so this is a hazard of an outage, not of normal running.
 

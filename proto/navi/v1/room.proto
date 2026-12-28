@@ -74,6 +74,10 @@ service RoomService {
   rpc RemoveReaction(RemoveReactionRequest) returns (RemoveReactionResponse) {
     option (access) = ACCESS_MODIFY;
   }
+  // SetMemberPreferences changes the caller's own preferences in a room.
+  rpc SetMemberPreferences(SetMemberPreferencesRequest) returns (SetMemberPreferencesResponse) {
+    option (access) = ACCESS_VIEW;
+  }
   // MarkRead moves the caller's read cursor in a thread, or in the room's
   // timeline.
   rpc MarkRead(MarkReadRequest) returns (MarkReadResponse) {
@@ -149,20 +153,35 @@ message RoomSettings {
   string agent_handle = 6;
 }
 
-// AgentReplies is when a room's agent answers a message that opens a thread.
-// Once a thread is open, the agent answers every message in it, unless the
-// message is quiet. Only OFF stops that.
+// AgentReplies is the room's rule for when the agent answers. A message
+// calls for an answer when it mentions the agent, or when its author's
+// auto-mention preference counts it as mentioning it (MemberPreferences), and
+// is not quiet. The setting changes who is counted.
 enum AgentReplies {
   // AGENT_REPLIES_UNSPECIFIED is ALL, what a room did before the setting. A
   // room that is created without a setting gets MENTION.
   AGENT_REPLIES_UNSPECIFIED = 0;
-  // AGENT_REPLIES_ALL: every message that opens a thread wakes the agent.
+  // AGENT_REPLIES_ALL: every member's messages that open a thread count as
+  // mentioning the agent. In threads each member's own preference decides.
   AGENT_REPLIES_ALL = 1;
-  // AGENT_REPLIES_MENTION: a message that opens a thread wakes the agent only
-  // if it mentions it (a mention part or @agent). The thread opens either way.
+  // AGENT_REPLIES_MENTION: each member's own preferences decide, for messages
+  // that open a thread and for messages in threads.
   AGENT_REPLIES_MENTION = 2;
-  // AGENT_REPLIES_OFF: the agent answers nothing, in threads too.
+  // AGENT_REPLIES_OFF: the agent answers nothing.
   AGENT_REPLIES_OFF = 3;
+}
+
+// MemberPreferences are what a member chose for themselves in one room. The
+// room applies them to the member's posts, so a post through a gateway has the
+// same effect as one from navi.
+message MemberPreferences {
+  string login = 1;
+  // auto_mention_room makes the member's messages that open a thread count as
+  // mentioning the agent. Unset is false.
+  optional bool auto_mention_room = 2;
+  // auto_mention_thread does so for the member's messages in threads. Unset
+  // is true.
+  optional bool auto_mention_thread = 3;
 }
 
 // AgentState is what a thread's agent is doing, as the room's index has it.
@@ -339,6 +358,9 @@ message RoomState {
   // reads are what each member has read. A reader of the room through GetRoom
   // gets its own as unread counts, and not this.
   repeated MemberRead reads = 10;
+  // preferences are what members chose for themselves. A reader of the room
+  // through GetRoom gets its own, and not this.
+  repeated MemberPreferences preferences = 11;
 }
 
 // MemberRead is how far one member has read the room.
@@ -573,6 +595,9 @@ message GetRoomResponse {
   RoomState room = 1;
   // unread is what the caller has not read.
   Unread unread = 2;
+  // preferences are the caller's, with both values set: what they chose, or
+  // the default.
+  MemberPreferences preferences = 3;
 }
 
 message ListRoomsRequest {
@@ -761,6 +786,22 @@ message RemoveReactionRequest {
 }
 
 message RemoveReactionResponse {}
+
+message SetMemberPreferencesRequest {
+  string project = 1;
+  string room = 2;
+  // auto_mention_room and auto_mention_thread change the caller's preference
+  // when they are set, and leave it when they are not.
+  optional bool auto_mention_room = 3;
+  optional bool auto_mention_thread = 4;
+  // author is set by navi to the caller. Only a member has preferences.
+  Author author = 5;
+}
+
+message SetMemberPreferencesResponse {
+  // preferences are the caller's now, with both values set.
+  MemberPreferences preferences = 1;
+}
 
 message MarkReadRequest {
   string project = 1;
