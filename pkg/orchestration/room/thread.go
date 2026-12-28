@@ -180,7 +180,9 @@ func (t *threadRun) run(ctx workflow.Context) error {
 				if t.options.Report != nil {
 					drain(reports, func(report *navi.Report) { t.options.Report(ctx, t.view, report) })
 				}
-				if !t.closing && !t.waiting() {
+				// A hook that started while the handlers finished holds the
+				// thread, and what it will post would be lost: look again.
+				if !t.closing && !t.waiting() && t.view.holds == 0 {
 					t.syncSession()
 					return upgrade.ContinueAsNew(ctx, ThreadWorkflowName, state)
 				}

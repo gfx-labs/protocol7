@@ -167,6 +167,9 @@ func (t *Thread) Say(ctx workflow.Context, parts []*Part) error {
 	if len(parts) == 0 {
 		return errors.New("say: a message needs a text")
 	}
+	if t.run == nil {
+		return errors.New("say: no run serves this thread")
+	}
 	id, err := newID(ctx)
 	if err != nil {
 		return err
@@ -194,6 +197,9 @@ func (t *Thread) notify(ctx workflow.Context, id string, from *Author, parts []*
 	if len(parts) == 0 || from == nil {
 		return errors.New("notify: a message needs an author and a text")
 	}
+	if t.run == nil {
+		return errors.New("notify: no run serves this thread")
+	}
 	event := ""
 	if id == "" {
 		var err error
@@ -213,6 +219,12 @@ func (t *Thread) notify(ctx workflow.Context, id string, from *Author, parts []*
 	}
 	inbound := &Inbound{Message: message, Models: slices.Clone(t.models), Credentials: t.credentials}
 	if onBehalfOf != nil {
+		// What the thread knows of the member wins over what the caller says
+		// of them, so that a caller that knows only a login does not make an
+		// admin a stranger.
+		if known := t.known[onBehalfOf.Login]; known != nil {
+			onBehalfOf = known
+		}
 		inbound.OnBehalfOf = onBehalfOf.Login
 		t.remember(onBehalfOf)
 	}
