@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	acp "github.com/gfx-labs/go-acp"
 	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"go.temporal.io/sdk/workflow"
 
@@ -23,6 +25,7 @@ import (
 	"github.com/gfx-labs/protocol7/pkg/orchestration/room"
 	"github.com/gfx-labs/protocol7/pkg/p7"
 	"github.com/gfx-labs/protocol7/pkg/support/temporaltest"
+	naviv1 "github.com/gfx-labs/protocol7/pkg/transport/naviapi/navi/v1"
 	"github.com/gfx-labs/protocol7/pkg/transport/stream"
 )
 
@@ -86,6 +89,9 @@ func (a *roomAgent) Prompt(ctx context.Context, request acp.PromptRequest) (acp.
 	text := blocks[len(blocks)-1]
 	if strings.HasSuffix(text, ": progress") {
 		return a.writeSlowly(ctx, request.SessionId)
+	}
+	if strings.Contains(text, "explode") {
+		return acp.PromptResponse{}, acp.NewInternalError(map[string]any{"error": "the script says so"})
 	}
 	if strings.Contains(text, "stall") {
 		a.mu.Lock()
@@ -199,6 +205,11 @@ func (f *feed) reply(thread string, n int) string {
 	}
 	f.t.Fatalf("no reply %d in thread %s", n, thread)
 	return ""
+}
+
+func (f *feed) all() []*room.RoomEvent {
+	_, events := f.snapshot()
+	return events
 }
 
 // turnsEnded counts the turns that ended in a thread.
@@ -683,5 +694,277 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 	}
 	if !slices.Equal(gotIDs, wantIDs) || (len(gotSeqs) > 0 && gotSeqs[0] <= cursor) {
 		t.Errorf("a reader resumed after %d got %v, want %v", cursor, gotIDs, wantIDs)
+	}
+
+	// A room whose agent answers when it is mentioned. Two members talk in a
+	// thread and the agent stays silent, also when one of them mentions only the
+	// other and when a quiet note mentions the agent. Once a member mentions it,
+	// it answers with what was said before as context, and then it answers the
+	// thread's next message without a mention.
+	mentioned, err := client.Create(t.Context(), &room.RoomState{
+		Project: "test", Name: "talk",
+		Settings: &room.RoomSettings{Models: []string{"room-model"}, AgentReplies: room.AgentRepliesMention},
+		Members: []*room.Member{
+			{Login: "alice", Name: "alice", Role: room.RoleOwner},
+			{Login: "bob", Name: "bob", Role: room.RoleMember},
+			{Login: "vera", Name: "vera", Role: room.RoleViewer},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	talk := mentioned.Id
+	chat := &feed{t: t}
+	chat.follow(t.Context(), log, []string{talk}, 0)
+	postParts := func(thread, clientID, login string, quiet bool, parts ...*room.Part) *room.PostMessageResponse {
+		t.Helper()
+		response, err := client.Post(t.Context(), &room.PostMessageRequest{
+			Room: talk, Thread: thread, ClientId: clientID, Author: &room.Author{Login: login}, Parts: parts, Quiet: quiet,
+		})
+		if err != nil {
+			t.Fatalf("post %s: %v", clientID, err)
+		}
+		return response
+	}
+	mention := func(login string) *room.Part {
+		return &room.Part{Part: &naviv1.Part_Mention{Mention: &naviv1.Mention{Login: login}}}
+	}
+	text := func(text string) *room.Part { return room.Text(text)[0] }
+	index := func() *room.RoomState {
+		t.Helper()
+		state, err := client.Room(t.Context(), talk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+	refOf := func(state *room.RoomState, thread string) *room.ThreadRef {
+		for _, ref := range state.Threads {
+			if ref.Id == thread {
+				return ref
+			}
+		}
+		t.Fatalf("the room's index has no thread %s", thread)
+		return nil
+	}
+	// settled waits until the room's index shows what the thread reports.
+	settled := func(thread string, ok func(*room.ThreadRef) bool) *room.ThreadRef {
+		t.Helper()
+		var ref *room.ThreadRef
+		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(25 * time.Millisecond) {
+			if ref = refOf(index(), thread); ok(ref) {
+				return ref
+			}
+		}
+		t.Fatalf("the index entry of thread %s never became what was expected: %v", thread, ref)
+		return nil
+	}
+
+	opened := postParts("", "m1", "alice", false, text("planning the release"))
+	planning := opened.Thread
+	postParts(planning, "m2", "bob", false, text("I think Friday"))
+	postParts(planning, "m3", "alice", false, mention("bob"), text("thoughts?"))
+	postParts(planning, "m4", "alice", true, text("@agent a note for later"))
+	summary := postParts(planning, "m5", "bob", false, text("@agent summarize"))
+	answer := chat.reply(planning, 1)
+	chat.ended(planning, 1)
+	contains(t, answer, "new conversation", "(quiet) alice: planning the release", "(quiet) bob: I think Friday",
+		"(quiet) alice: @bob", "(quiet) alice: @agent a note for later", "bob: @agent summarize")
+	if turns := chat.turnsEnded(planning); turns != 1 {
+		t.Errorf("%d turns ended in the thread, want 1: only the mention wakes the agent", turns)
+	}
+	if strings.Index(answer, "a note for later") > strings.Index(answer, "bob: @agent summarize") {
+		t.Errorf("the turn's messages are out of order: %q", answer)
+	}
+
+	// The thread has the agent now: a message that mentions nobody is answered,
+	// one that mentions only a person is not.
+	postParts(planning, "m6", "alice", false, mention("bob"), text("is that fine?"))
+	postParts(planning, "m7", "alice", false, text("thanks"))
+	contains(t, chat.reply(planning, 2), "(quiet) alice: @bob\nis that fine?\nalice: thanks")
+	chat.ended(planning, 2)
+
+	// A message that opens a thread with a mention part of the agent gets an
+	// answer, and its thread is the one that shows a turn at work.
+	reviewing := postParts("", "m8", "bob", false, mention("agent"), text("review this hold:mention"))
+	working := settled(reviewing.Thread, func(ref *room.ThreadRef) bool { return ref.AgentState == room.AgentWorking })
+	if !working.AgentJoined {
+		t.Errorf("the thread of a mention has not got the agent: %v", working)
+	}
+	release("mention")
+	chat.reply(reviewing.Thread, 1)
+	reviewed := settled(reviewing.Thread, func(ref *room.ThreadRef) bool { return ref.AgentState == room.AgentIdle && ref.ReplyCount == 1 })
+	if reviewed.Title == "" || reviewed.Author != "bob" {
+		t.Errorf("the thread's entry is %v", reviewed)
+	}
+
+	// A message that mentions nobody opens a thread that no turn answers, and
+	// the agent joins it when someone mentions it there, with the thread so far.
+	quietThread := postParts("", "m9", "alice", false, text("lunch?")).Thread
+	postParts(quietThread, "m10", "bob", false, text("pizza"))
+	postParts(quietThread, "m11", "alice", false, mention("agent"), text("pick one"))
+	contains(t, chat.reply(quietThread, 1), "(quiet) alice: lunch?", "(quiet) bob: pizza", "alice: @agent\npick one")
+	chat.ended(quietThread, 1)
+
+	// A turn that fails shows in the index until the next turn replaces it.
+	postParts(quietThread, "m12", "bob", false, text("explode"))
+	settled(quietThread, func(ref *room.ThreadRef) bool { return ref.AgentState == room.AgentFailed })
+	postParts(quietThread, "m13", "bob", false, text("try again"))
+	chat.reply(quietThread, 2)
+	chat.ended(quietThread, 3)
+	settled(quietThread, func(ref *room.ThreadRef) bool { return ref.AgentState == room.AgentIdle && ref.ReplyCount == 6 })
+
+	// The room's index has what a timeline shows: replies, who spoke last, when,
+	// and what the agent does.
+	planned := settled(planning, func(ref *room.ThreadRef) bool { return ref.ReplyCount == 8 && ref.AgentState == room.AgentIdle })
+	if !slices.Equal(planned.Participants, []string{"alice", "bob"}) || planned.LastReplyAt == nil || !planned.AgentJoined {
+		t.Errorf("the thread's summary is %v, want alice and bob, a last reply and the agent", planned)
+	}
+
+	// Reactions are events keyed by shortcode, member and message, folded into
+	// the messages a page returns. The agent does not react, a viewer may not,
+	// and a reaction that is there or not there changes nothing.
+	react := func(login, emoji string) error {
+		return client.AddReaction(t.Context(), &room.AddReactionRequest{Room: talk, Thread: planning, Message: summary.Message, Emoji: emoji, Author: &room.Author{Login: login}})
+	}
+	unreact := func(login, emoji string) error {
+		return client.RemoveReaction(t.Context(), &room.RemoveReactionRequest{Room: talk, Thread: planning, Message: summary.Message, Emoji: emoji, Author: &room.Author{Login: login}})
+	}
+	for _, step := range []struct{ login, emoji string }{{"alice", "thumbsup"}, {"alice", ":tada:"}, {"bob", "thumbsup"}, {"bob", "thumbsup"}, {"bob", "TADA"}} {
+		if err := react(step.login, step.emoji); err != nil {
+			t.Fatalf("%s reacts with %s: %v", step.login, step.emoji, err)
+		}
+	}
+	if err := unreact("alice", "tada"); err != nil {
+		t.Fatal(err)
+	}
+	if err := unreact("alice", "tada"); err != nil {
+		t.Fatal(err)
+	}
+	if err := react("vera", "eyes"); err == nil {
+		t.Error("a viewer reacted")
+	}
+	if err := react("alice", "not an emoji"); err == nil {
+		t.Error("a reaction with no shortcode was taken")
+	}
+	if err := client.AddReaction(t.Context(), &room.AddReactionRequest{Room: talk, Thread: planning, Message: summary.Message, Emoji: "robot", Author: &room.Author{Kind: room.AuthorAgent, Name: "agent"}}); err == nil {
+		t.Error("the agent reacted")
+	}
+	page, err := log.Messages(t.Context(), talk, planning, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reactions := map[string]string{}
+	for _, message := range page.Messages {
+		for _, reaction := range message.Reactions {
+			reactions[message.Id] += reaction.Emoji + "=" + strings.Join(reaction.Logins, ",") + ";"
+		}
+	}
+	if want := map[string]string{summary.Message: "thumbsup=alice,bob;tada=bob;"}; !maps.Equal(reactions, want) {
+		t.Errorf("the thread's reactions are %v, want %v", reactions, want)
+	}
+	chat.until("the reaction in the feed", func(event *room.RoomEvent) bool {
+		return event.GetReactionAdded().GetEmoji() == "tada" && event.GetReactionAdded().GetLogin() == "bob"
+	})
+
+	// Each member has read as far as their own posts. A viewer has read nothing,
+	// and marking the timeline and a thread read changes only theirs.
+	indexed2 := index()
+	_, viewer := room.View(indexed2, "vera")
+	_, author := room.View(indexed2, "alice")
+	_, other := room.View(indexed2, "bob")
+	// planning has 8 replies after its root: bob's, alice's and her quiet note,
+	// bob's mention, the agent's answer, alice's two and the agent's again. A
+	// member has read as far as their last post in a thread, and in the
+	// timeline as far as the last thread they opened.
+	if viewer.Timeline != 3 || viewer.Threads[planning] != 8 || viewer.Threads[reviewing.Thread] != 1 || viewer.Threads[quietThread] != 6 {
+		t.Errorf("the viewer's unread is %v, want 3 threads and what each has", viewer)
+	}
+	if author.Threads[planning] != 1 || other.Threads[planning] != 4 {
+		t.Errorf("unread in the thread: alice %v, bob %v, want 1 and 4", author.Threads, other.Threads)
+	}
+	if author.Timeline != 0 || other.Timeline != 1 {
+		t.Errorf("unread in the timeline: alice %d, bob %d, want 0 and the thread alice opened after bob's, 1", author.Timeline, other.Timeline)
+	}
+	vera := &room.Author{Login: "vera"}
+	newest := page.Messages[len(page.Messages)-1].Time
+	if _, err := client.MarkRead(t.Context(), &room.MarkReadRequest{Room: talk, Thread: planning, Cursor: newest, Author: vera}); err != nil {
+		t.Fatal(err)
+	}
+	var last *room.ThreadRef
+	for _, ref := range index().Threads {
+		last = ref
+	}
+	read, err := client.MarkRead(t.Context(), &room.MarkReadRequest{Room: talk, Cursor: last.Created, Author: vera})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read.Timeline != 0 || read.Threads[planning] != 0 || read.Threads[reviewing.Thread] != 1 || read.Threads[quietThread] != 6 || read.Total != 7 {
+		t.Errorf("after marking read the viewer's unread is %v, want only the other threads' replies", read)
+	}
+	// A cursor behind the one the room has changes nothing, and one ahead of now
+	// reads no more than there is.
+	behind, err := client.MarkRead(t.Context(), &room.MarkReadRequest{Room: talk, Thread: planning, Cursor: timestamppb.New(time.Unix(1, 0)), Author: vera})
+	if err != nil || behind.Total != read.Total {
+		t.Errorf("a cursor behind the viewer's moved it: %v, %v", behind, err)
+	}
+	_, after := room.View(index(), "bob")
+	if after.Total != other.Total {
+		t.Errorf("a viewer's marking read changed bob's unread from %v to %v", other, after)
+	}
+	view, _ := room.View(index(), "bob")
+	if len(view.Reads) != 0 || len(view.Threads[0].Activity) != 0 {
+		t.Errorf("a member's view of the room has the read state: %v", view)
+	}
+	if err := func() error {
+		_, err := client.MarkRead(t.Context(), &room.MarkReadRequest{Room: talk, Thread: "nothread", Cursor: newest, Author: vera})
+		return err
+	}(); err == nil {
+		t.Error("a cursor in a thread the room does not have was taken")
+	}
+
+	// Typing is not an event: it is on core NATS, reaches a reader that
+	// watches, adds nothing to the log, and has no history.
+	presence := room.NewPresence()
+	typing := make(chan string, 4)
+	go func() {
+		_ = log.WatchTyping(t.Context(), []string{talk}, func(id string, who *room.PresentMember) {
+			presence.Typing(id, who)
+			typing <- who.Login + "@" + who.Thread
+		})
+	}()
+	newestBefore, err := log.Newest(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(20 * time.Second); len(typing) == 0; time.Sleep(100 * time.Millisecond) {
+		// The subscription may not be in place at once, and a signal sent
+		// before it is lost: type until one arrives.
+		if err := log.Typing(talk, planning, "bob"); err != nil {
+			t.Fatal(err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a typing signal did not reach the reader")
+		}
+	}
+	if got := <-typing; got != "bob@"+planning {
+		t.Errorf("the typing signal is %q", got)
+	}
+	if newestAfter, err := log.Newest(t.Context()); err != nil || newestAfter != newestBefore {
+		t.Errorf("typing reached the log: newest %d before and %d after (%v)", newestBefore, newestAfter, err)
+	}
+	for _, event := range chat.all() {
+		presence.Event(event)
+	}
+	now := time.Now()
+	present := presence.Snapshot(talk, now)
+	if len(present.Members) != 2 || present.Members[0].Login != "bob" || !present.Members[0].Typing || present.Members[0].Thread != planning || present.Members[1].Login != "alice" {
+		t.Errorf("the room's presence is %v, want bob typing and alice", present)
+	}
+	if later := presence.Snapshot(talk, now.Add(room.TypingFor+time.Second)); later.Members[0].Typing {
+		t.Errorf("a signal of typing counts after its time: %v", later)
+	}
+	if gone := presence.Snapshot(talk, now.Add(room.ActiveFor+time.Minute)); len(gone.Members) != 0 {
+		t.Errorf("members are still active long after: %v", gone)
 	}
 }

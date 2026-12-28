@@ -27,7 +27,14 @@ func (noFrames) ReadSince(context.Context, string, time.Time, func(domain.Frame)
 // workflows as they are, with a reader of frames set, as a worker that serves
 // progress has it. A thread that ran a turn before the change starts no
 // progress activity, because workflow.GetVersion(turn-progress) says it began
-// before it. The thread's history holds three turns, a quiet message, a stop,
+// before it.
+//
+// The three histories of agent-replies were recorded the same way from master
+// before the room's agent-replies setting and the threads' reports to their
+// room (protocol7 748062a, the same test with its histories written out): the
+// room's, the thread of three more turns and the fork's with its idle close.
+// A thread that began before replays without the report to its room, because
+// workflow.GetVersion(thread-activity) says so. The thread's history holds three turns, a quiet message, a stop,
 // and the session's idle close; the room's holds the posts, the fork and the
 // updates.
 func TestRoomHistoriesReplay(t *testing.T) {
@@ -42,6 +49,9 @@ func TestRoomHistoriesReplay(t *testing.T) {
 	tests := []struct{ name, file string }{
 		{"room", "testdata/room-before-progress.json"},
 		{"thread", "testdata/thread-before-progress.json"},
+		{"room before agent replies", "testdata/room-before-agent-replies.json"},
+		{"thread before agent replies", "testdata/thread-before-agent-replies.json"},
+		{"fork before agent replies", "testdata/thread-fork-before-agent-replies.json"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

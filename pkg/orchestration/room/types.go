@@ -21,31 +21,51 @@ import (
 // The payloads of the workflows and the events are the navi.v1 messages that
 // RoomService serves, so the API and the workflows cannot drift apart.
 type (
-	RoomState    = naviv1.RoomState
-	ThreadState  = naviv1.ThreadState
-	RoomEvent    = naviv1.RoomEvent
-	RoomMessage  = naviv1.RoomMessage
-	RoomSettings = naviv1.RoomSettings
-	Member       = naviv1.Member
-	Binding      = naviv1.Binding
-	Author       = naviv1.Author
-	Part         = naviv1.Part
-	Role         = naviv1.Role
-	Exchange     = naviv1.Exchange
-	Inbound      = naviv1.Inbound
-	Receipt      = naviv1.Receipt
-	ThreadRef    = naviv1.ThreadRef
-	ThreadOrigin = naviv1.ThreadOrigin
-	ExternalRef  = naviv1.ExternalRef
+	RoomState      = naviv1.RoomState
+	ThreadState    = naviv1.ThreadState
+	RoomEvent      = naviv1.RoomEvent
+	RoomMessage    = naviv1.RoomMessage
+	RoomSettings   = naviv1.RoomSettings
+	Member         = naviv1.Member
+	Binding        = naviv1.Binding
+	Author         = naviv1.Author
+	Part           = naviv1.Part
+	Role           = naviv1.Role
+	Exchange       = naviv1.Exchange
+	Inbound        = naviv1.Inbound
+	Receipt        = naviv1.Receipt
+	ThreadRef      = naviv1.ThreadRef
+	ThreadOrigin   = naviv1.ThreadOrigin
+	ExternalRef    = naviv1.ExternalRef
+	Reaction       = naviv1.Reaction
+	MemberRead     = naviv1.MemberRead
+	ThreadRead     = naviv1.ThreadRead
+	Unread         = naviv1.Unread
+	PresentMember  = naviv1.PresentMember
+	ThreadActivity = naviv1.ThreadActivity
 
-	PostMessageRequest   = naviv1.PostMessageRequest
-	PostMessageResponse  = naviv1.PostMessageResponse
-	EditMessageRequest   = naviv1.EditMessageRequest
-	DeleteMessageRequest = naviv1.DeleteMessageRequest
-	ForkThreadRequest    = naviv1.ForkThreadRequest
-	ForkThreadResponse   = naviv1.ForkThreadResponse
-	UpdateRoomRequest    = naviv1.UpdateRoomRequest
-	StopTurnRequest      = naviv1.StopTurnRequest
+	PostMessageRequest    = naviv1.PostMessageRequest
+	PostMessageResponse   = naviv1.PostMessageResponse
+	EditMessageRequest    = naviv1.EditMessageRequest
+	DeleteMessageRequest  = naviv1.DeleteMessageRequest
+	ForkThreadRequest     = naviv1.ForkThreadRequest
+	ForkThreadResponse    = naviv1.ForkThreadResponse
+	UpdateRoomRequest     = naviv1.UpdateRoomRequest
+	StopTurnRequest       = naviv1.StopTurnRequest
+	AddReactionRequest    = naviv1.AddReactionRequest
+	RemoveReactionRequest = naviv1.RemoveReactionRequest
+	MarkReadRequest       = naviv1.MarkReadRequest
+)
+
+// When the agent answers, and what it is doing.
+const (
+	AgentRepliesAll     = naviv1.AgentReplies_AGENT_REPLIES_ALL
+	AgentRepliesMention = naviv1.AgentReplies_AGENT_REPLIES_MENTION
+	AgentRepliesOff     = naviv1.AgentReplies_AGENT_REPLIES_OFF
+
+	AgentIdle    = naviv1.AgentState_AGENT_STATE_IDLE
+	AgentWorking = naviv1.AgentState_AGENT_STATE_WORKING
+	AgentFailed  = naviv1.AgentState_AGENT_STATE_FAILED
 )
 
 // Roles of a member.
@@ -88,6 +108,14 @@ const (
 	// waits for its turn is changed in the thread's queue as well.
 	UpdateEdit   = "edit-message"
 	UpdateDelete = "delete-message"
+	// UpdateAddReaction puts a member's reaction on a message (an
+	// AddReactionRequest), and UpdateRemoveReaction takes it off (a
+	// RemoveReactionRequest).
+	UpdateAddReaction    = "add-reaction"
+	UpdateRemoveReaction = "remove-reaction"
+	// UpdateRead moves a member's read cursor. It takes a MarkReadRequest and
+	// returns the member's Unread in the room.
+	UpdateRead = "mark-read"
 	// QueryRoom returns the RoomState, and QueryThread the ThreadState.
 	QueryRoom   = "room"
 	QueryThread = "thread"
@@ -99,6 +127,9 @@ const (
 	// EditMessageRequest and a DeleteMessageRequest).
 	SignalEdit   = "edit"
 	SignalDelete = "delete"
+	// SignalThread tells the room what a thread's agent does (a
+	// ThreadActivity). A thread sends it when a turn starts and when it ends.
+	SignalThread = "thread-activity"
 )
 
 // Names of the activities Register registers.

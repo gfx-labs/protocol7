@@ -60,9 +60,36 @@ service RoomService {
     option (access) = ACCESS_VIEW;
     option idempotency_level = NO_SIDE_EFFECTS;
   }
-  // Feed streams the events of a room after a cursor.
+  // Feed streams the events of a room after a cursor, and the room's
+  // presence.
   rpc Feed(FeedRequest) returns (stream FeedResponse) {
     option (access) = ACCESS_VIEW;
+  }
+  // AddReaction puts the caller's reaction on a message. Adding one that is
+  // there changes nothing.
+  rpc AddReaction(AddReactionRequest) returns (AddReactionResponse) {
+    option (access) = ACCESS_MODIFY;
+  }
+  // RemoveReaction takes the caller's reaction off a message.
+  rpc RemoveReaction(RemoveReactionRequest) returns (RemoveReactionResponse) {
+    option (access) = ACCESS_MODIFY;
+  }
+  // MarkRead moves the caller's read cursor in a thread, or in the room's
+  // timeline.
+  rpc MarkRead(MarkReadRequest) returns (MarkReadResponse) {
+    option (access) = ACCESS_VIEW;
+  }
+  // Typing tells the room that the caller is typing, in a thread or in the
+  // room's timeline. It is ephemeral: it is not in the log and has no
+  // history.
+  rpc Typing(TypingRequest) returns (TypingResponse) {
+    option (access) = ACCESS_MODIFY;
+  }
+  // ListRoomCandidates lists the people of the project who may be added to a
+  // room.
+  rpc ListRoomCandidates(ListRoomCandidatesRequest) returns (ListRoomCandidatesResponse) {
+    option (access) = ACCESS_VIEW;
+    option idempotency_level = NO_SIDE_EFFECTS;
   }
 }
 
@@ -114,6 +141,37 @@ message RoomSettings {
   // allow_guests lets a platform user who is no member post. Their turns use
   // the room's models and credentials.
   bool allow_guests = 4;
+  // agent_replies says when the agent answers. Unset is ALL.
+  AgentReplies agent_replies = 5;
+  // agent_handle is a name besides "agent" that a message uses to mention the
+  // agent: a Mention part with that login, or @name in its markdown.
+  string agent_handle = 6;
+}
+
+// AgentReplies is when a room's agent answers.
+enum AgentReplies {
+  // AGENT_REPLIES_UNSPECIFIED is ALL, what a room did before the setting.
+  AGENT_REPLIES_UNSPECIFIED = 0;
+  // AGENT_REPLIES_ALL: every message that opens a thread, and every message
+  // in a thread, wakes the agent.
+  AGENT_REPLIES_ALL = 1;
+  // AGENT_REPLIES_MENTION: a message opens a thread, and the agent answers
+  // only a thread it was brought into by a mention.
+  AGENT_REPLIES_MENTION = 2;
+  // AGENT_REPLIES_OFF: the agent answers nothing. Threads still open.
+  AGENT_REPLIES_OFF = 3;
+}
+
+// AgentState is what a thread's agent is doing, as the room's index has it.
+enum AgentState {
+  // AGENT_STATE_UNSPECIFIED is idle: threads of rooms from before the index
+  // kept the state, and threads where the agent has done nothing.
+  AGENT_STATE_UNSPECIFIED = 0;
+  AGENT_STATE_IDLE = 1;
+  // AGENT_STATE_WORKING: a turn runs.
+  AGENT_STATE_WORKING = 2;
+  // AGENT_STATE_FAILED: the last turn failed. The next turn replaces it.
+  AGENT_STATE_FAILED = 3;
 }
 
 enum AuthorKind {
@@ -197,6 +255,18 @@ message RoomMessage {
   // edited is when the parts were last replaced, unset for a message that was
   // not edited.
   google.protobuf.Timestamp edited = 9;
+  // reactions are the emoji that members put on the message, in the order of
+  // their first use. The log has them as events, and a read of messages folds
+  // them in: a message of a post event has none.
+  repeated Reaction reactions = 10;
+}
+
+// Reaction is one emoji on a message and the members who put it there.
+message Reaction {
+  // emoji is a shortcode without colons: "thumbsup".
+  string emoji = 1;
+  // logins are the members who reacted, in the order they did.
+  repeated string logins = 2;
 }
 
 // ThreadOrigin says which message a thread was forked from.
@@ -221,6 +291,25 @@ message ThreadRef {
   // made for. A fork's root has none. A reader finds the thread of an
   // external record here, without reading the log.
   repeated ExternalRef external = 7;
+  // reply_count is how many messages the thread has besides the root, the
+  // agent's replies included.
+  int32 reply_count = 8;
+  // participants are the logins of the members who posted in the thread, the
+  // one who posted last first, at most 8. The agent is not one.
+  repeated string participants = 9;
+  // last_reply_at is when the last reply was posted. Unset when there is none.
+  google.protobuf.Timestamp last_reply_at = 10;
+  // agent_state is what the thread's agent is doing.
+  AgentState agent_state = 11;
+  // agent_joined says that the agent was brought into the thread: it
+  // answered, or a message mentioned it. A thread the agent has not joined
+  // stays silent until a message mentions it, in a room that answers on
+  // mention.
+  bool agent_joined = 12;
+  // activity holds the times of the thread's latest messages, as unix
+  // nanoseconds, oldest first, at most 100. The room counts what a member has
+  // not read from them. A reader of the room through GetRoom does not get it.
+  repeated int64 activity = 13;
 }
 
 // Receipt is the first result of a post or a fork, which a retry with the
@@ -245,6 +334,40 @@ message RoomState {
   // recent are the results of the latest posts and forks, for retries.
   repeated Receipt recent = 8;
   google.protobuf.Timestamp created = 9;
+  // reads are what each member has read. A reader of the room through GetRoom
+  // gets its own as unread counts, and not this.
+  repeated MemberRead reads = 10;
+}
+
+// MemberRead is how far one member has read the room.
+message MemberRead {
+  string login = 1;
+  // since is when the room first counted for the member: a message before it
+  // is not unread, however far they have read.
+  google.protobuf.Timestamp since = 2;
+  // timeline is the creation time of the newest thread that the member has
+  // seen in the room's timeline. Unset is since.
+  google.protobuf.Timestamp timeline = 3;
+  repeated ThreadRead threads = 4;
+}
+
+// ThreadRead is how far a member has read one thread: the time of the newest
+// message they have seen.
+message ThreadRead {
+  string thread = 1;
+  google.protobuf.Timestamp read = 2;
+}
+
+// Unread is what a member has not read in a room.
+message Unread {
+  // timeline is the number of threads opened in the room since the member
+  // last marked the timeline read.
+  int32 timeline = 1;
+  // threads are the number of unread messages of each thread that has any,
+  // up to 100.
+  map<string, int32> threads = 2;
+  // total is the timeline's and the threads' counts together.
+  int32 total = 3;
 }
 
 // Inbound is a message as the room hands it to a thread, with the identity
@@ -260,6 +383,21 @@ message Inbound {
   // credentials are. It is the message's author, except for the copy that
   // roots a fork, where it is whoever forked.
   string on_behalf_of = 5;
+  // hold says that the message does not wake the agent, though it is not
+  // quiet: it came to a thread that the agent has not joined, or mentions
+  // only other people. It waits in the queue as context for the next turn,
+  // like a quiet message.
+  bool hold = 6;
+}
+
+// ThreadActivity is what a thread tells its room when a turn starts or ends,
+// so that the room's index keeps the thread's agent state and replies.
+message ThreadActivity {
+  string thread = 1;
+  AgentState state = 2;
+  // reply is the ID of the agent's message when the turn ended with one.
+  string reply = 3;
+  google.protobuf.Timestamp reply_time = 4;
 }
 
 // ThreadState is what a thread workflow keeps and what QueryThread returns.
@@ -328,7 +466,18 @@ message RoomEvent {
     TurnProgress turn_progress = 15;
     MessageEdited message_edited = 16;
     MessageDeleted message_deleted = 17;
+    // reaction_added and reaction_removed change the reactions of a message.
+    // The event's thread names the message's thread.
+    ReactionChanged reaction_added = 18;
+    ReactionChanged reaction_removed = 19;
   }
+}
+
+// ReactionChanged is a member's reaction put on a message or taken off.
+message ReactionChanged {
+  string message = 1;
+  string emoji = 2;
+  string login = 3;
 }
 
 message ThreadOpened {
@@ -417,7 +566,11 @@ message GetRoomRequest {
 }
 
 message GetRoomResponse {
+  // room has no read state of other members, and none of the thread
+  // activity that unread counts are made of.
   RoomState room = 1;
+  // unread is what the caller has not read.
+  Unread unread = 2;
 }
 
 message ListRoomsRequest {
@@ -426,6 +579,8 @@ message ListRoomsRequest {
 
 message ListRoomsResponse {
   repeated RoomState rooms = 1;
+  // unread is what the caller has not read in each room, by room ID.
+  map<string, Unread> unread = 2;
 }
 
 message UpdateRoomRequest {
@@ -557,7 +712,96 @@ message FeedResponse {
     FeedEntry entry = 1;
     // ping is sent on a quiet stream, so proxies keep it open.
     Ping ping = 2;
+    // presence is who is active in a room now. It is sent when it changes,
+    // and is not in the log.
+    Presence presence = 3;
   }
+}
+
+// Presence is the members of a room who were active lately: they posted or
+// typed. It holds no history.
+message Presence {
+  string room = 1;
+  // members are the active ones, the most recent first.
+  repeated PresentMember members = 2;
+}
+
+message PresentMember {
+  string login = 1;
+  // active is when the member last posted or typed.
+  google.protobuf.Timestamp active = 2;
+  // typing says that the member is typing now.
+  bool typing = 3;
+  // thread is where the member is typing, empty for the room's timeline.
+  string thread = 4;
+}
+
+message AddReactionRequest {
+  string project = 1;
+  string room = 2;
+  string thread = 3;
+  string message = 4;
+  // emoji is a shortcode, with or without colons: "thumbsup".
+  string emoji = 5;
+  // author is set by navi to the caller, or by a gateway.
+  Author author = 6;
+}
+
+message AddReactionResponse {}
+
+message RemoveReactionRequest {
+  string project = 1;
+  string room = 2;
+  string thread = 3;
+  string message = 4;
+  string emoji = 5;
+  Author author = 6;
+}
+
+message RemoveReactionResponse {}
+
+message MarkReadRequest {
+  string project = 1;
+  string room = 2;
+  // thread is empty for the room's timeline.
+  string thread = 3;
+  // cursor is the time of the newest message the caller has seen in the
+  // thread, or the created time of the newest thread they have seen in the
+  // timeline. A cursor behind the one the room has changes nothing.
+  google.protobuf.Timestamp cursor = 4;
+  // author is set by navi to the caller.
+  Author author = 5;
+}
+
+message MarkReadResponse {
+  // unread is what the caller has not read in the room now.
+  Unread unread = 1;
+}
+
+message TypingRequest {
+  string project = 1;
+  string room = 2;
+  // thread is empty for the room's timeline.
+  string thread = 3;
+}
+
+message TypingResponse {}
+
+message ListRoomCandidatesRequest {
+  string project = 1;
+  // room, when set, leaves out the people who are members of it.
+  string room = 2;
+}
+
+message ListRoomCandidatesResponse {
+  repeated RoomCandidate candidates = 1;
+}
+
+// RoomCandidate is a person of the project who may be added to a room by
+// their login.
+message RoomCandidate {
+  string login = 1;
+  string name = 2;
 }
 
 message FeedEntry {

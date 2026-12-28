@@ -255,3 +255,65 @@ func (s *seen) add(id string) bool {
 	s.set[id] = struct{}{}
 	return true
 }
+
+// TypingSubject is the core NATS subject of one room's ephemeral signals, such
+// as who is typing. It is outside the subjects of the p7-rooms stream, so
+// nothing published on it is stored.
+func TypingSubject(room string) string { return "p7.room." + room + ".typing" }
+
+// typingSubjects matches the typing subject of every room.
+const typingSubjects = "p7.room.*.typing"
+
+// PublishTyping sends one ephemeral signal of a room on core NATS. It is kept
+// nowhere: a reader that is not subscribed now does not get it. It returns when
+// the signal is handed to the connection.
+func (r *Rooms) PublishTyping(room string, data []byte) error {
+	if r.connection == nil {
+		return errRoomsNotConnected
+	}
+	if !validRoom(room) {
+		return fmt.Errorf("publish typing: %q is not a room ID", room)
+	}
+	return r.connection.Publish(TypingSubject(room), data)
+}
+
+// WatchTyping calls handle with the room and the payload of each ephemeral
+// signal of the given rooms (every room when there are none) from now on, until
+// ctx ends. It is called one signal at a time.
+func (r *Rooms) WatchTyping(ctx context.Context, rooms []string, handle func(room string, data []byte)) error {
+	if r.connection == nil {
+		return errRoomsNotConnected
+	}
+	subjects := []string{typingSubjects}
+	if len(rooms) > 0 {
+		subjects = subjects[:0]
+		for _, room := range rooms {
+			if !validRoom(room) {
+				return fmt.Errorf("watch typing: %q is not a room ID", room)
+			}
+			subjects = append(subjects, TypingSubject(room))
+		}
+	}
+	signals := make(chan *nats.Msg, 256)
+	for _, subject := range subjects {
+		// A reader that falls behind loses signals: they are worth nothing
+		// late.
+		subscription, err := r.connection.ChanSubscribe(subject, signals)
+		if err != nil {
+			return fmt.Errorf("watch typing: %w", err)
+		}
+		defer func() { _ = subscription.Unsubscribe() }()
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case message := <-signals:
+			// p7.room.<room>.typing
+			parts := strings.Split(message.Subject, ".")
+			if len(parts) == 4 {
+				handle(parts[2], message.Data)
+			}
+		}
+	}
+}

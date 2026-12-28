@@ -3,6 +3,7 @@ package room
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -115,6 +116,34 @@ func Room(ctx workflow.Context, state *RoomState) error {
 		return err
 	}
 
+	if err := workflow.SetUpdateHandlerWithOptions(ctx, UpdateAddReaction, run.addReaction, workflow.UpdateHandlerOptions{
+		Validator: run.validateAddReaction,
+	}); err != nil {
+		return err
+	}
+	if err := workflow.SetUpdateHandlerWithOptions(ctx, UpdateRemoveReaction, run.removeReaction, workflow.UpdateHandlerOptions{
+		Validator: run.validateRemoveReaction,
+	}); err != nil {
+		return err
+	}
+	if err := workflow.SetUpdateHandlerWithOptions(ctx, UpdateRead, run.markRead, workflow.UpdateHandlerOptions{
+		Validator: run.validateMarkRead,
+	}); err != nil {
+		return err
+	}
+	// The threads tell the room what their agents do. The room takes it as it
+	// comes, with no update in the way.
+	activity := workflow.GetSignalChannel(ctx, SignalThread)
+	workflow.Go(ctx, func(ctx workflow.Context) {
+		for {
+			var report ThreadActivity
+			if !activity.Receive(ctx, &report) {
+				return
+			}
+			run.threadActivity(&report)
+		}
+	})
+
 	if state.Created == nil {
 		// A new room: its founding settings are the first event of its log.
 		state.Created = timestamppb.New(workflow.Now(ctx))
@@ -134,6 +163,9 @@ func Room(ctx workflow.Context, state *RoomState) error {
 		if err := workflow.Await(ctx, func() bool { return workflow.AllHandlersFinished(ctx) }); err != nil {
 			return err
 		}
+		// Take what the server already delivered, so no report of a thread is
+		// lost between this run and the next.
+		drain(activity, run.threadActivity)
 		return upgrade.ContinueAsNew(ctx, RoomWorkflowName, run.state)
 	}
 }
@@ -287,13 +319,22 @@ func (r *roomRun) post(ctx workflow.Context, request *PostMessageRequest) (*Post
 	if request.External != nil {
 		message.External = []*naviv1.ExternalRef{request.External}
 	}
-	inbound := r.inbound(message, who)
+	ensureReads(r.state, message.Time.AsTime())
+	ref := r.thread(request.Thread)
+	wake := wakes(r.state.Settings, ref, request.Parts, request.Quiet)
+	inbound := r.inbound(message, who, !wake && !request.Quiet)
 	if request.Thread != "" {
 		if err := publish(ctx, &RoomEvent{Room: r.state.Id, Thread: request.Thread, Event: &naviv1.RoomEvent_MessagePosted{MessagePosted: message}}); err != nil {
 			return nil, err
 		}
 		if err := workflow.SignalExternalWorkflow(ctx, ThreadWorkflowID(r.state.Id, request.Thread), "", SignalInbound, inbound).Get(ctx, nil); err != nil {
 			return nil, fmt.Errorf("hand the message to thread %s: %w", request.Thread, err)
+		}
+		ref.AgentJoined = ref.AgentJoined || wake
+		login := message.GetAuthor().GetLogin()
+		note(ref, message.Time.AsTime(), login, true)
+		if login != "" {
+			advance(r.state, login, ref.Id, message.Time.AsTime())
 		}
 		r.remember(&Receipt{ClientId: request.ClientId, Thread: request.Thread, Message: messageID})
 		return &PostMessageResponse{Thread: request.Thread, Message: messageID}, nil
@@ -304,7 +345,7 @@ func (r *roomRun) post(ctx workflow.Context, request *PostMessageRequest) (*Post
 		return nil, err
 	}
 	message.Thread = threadID
-	if err := r.openThread(ctx, &ThreadRef{Id: threadID, Root: messageID}, []*RoomMessage{message}, []*Inbound{inbound}, nil); err != nil {
+	if err := r.openThread(ctx, &ThreadRef{Id: threadID, Root: messageID, AgentJoined: wake}, []*RoomMessage{message}, []*Inbound{inbound}, nil, who.author.GetLogin()); err != nil {
 		return nil, err
 	}
 	r.remember(&Receipt{ClientId: request.ClientId, Thread: threadID, Message: messageID})
@@ -312,10 +353,10 @@ func (r *roomRun) post(ctx workflow.Context, request *PostMessageRequest) (*Post
 }
 
 // inbound is a message as its thread takes it.
-func (r *roomRun) inbound(message *RoomMessage, who *identity) *Inbound {
+func (r *roomRun) inbound(message *RoomMessage, who *identity, hold bool) *Inbound {
 	return &Inbound{
 		Message: message, Models: who.models, Credentials: who.credentials,
-		IdleLimit: r.state.GetSettings().GetIdleLimit(), OnBehalfOf: who.onBehalf,
+		IdleLimit: r.state.GetSettings().GetIdleLimit(), OnBehalfOf: who.onBehalf, Hold: hold,
 	}
 }
 
@@ -323,8 +364,18 @@ func (r *roomRun) inbound(message *RoomMessage, who *identity) *Inbound {
 // are in it already, and starts its workflow with the inbound messages
 // queued. The events come first, so that nothing the thread publishes can
 // reach the log before the message it answers.
-func (r *roomRun) openThread(ctx workflow.Context, ref *ThreadRef, messages []*RoomMessage, queue []*Inbound, transcript []*RoomMessage) error {
+func (r *roomRun) openThread(ctx workflow.Context, ref *ThreadRef, messages []*RoomMessage, queue []*Inbound, transcript []*RoomMessage, by string) error {
 	ref.Created = timestamppb.New(workflow.Now(ctx))
+	for i, message := range messages {
+		note(ref, message.Time.AsTime(), message.GetAuthor().GetLogin(), i > 0)
+	}
+	if by != "" {
+		// A person who opens a thread has seen it.
+		advance(r.state, by, "", ref.Created.AsTime())
+		if len(messages) > 1 {
+			advance(r.state, by, ref.Id, messages[len(messages)-1].Time.AsTime())
+		}
+	}
 	if len(messages) > 0 {
 		ref.Title = prompt.Truncate(strings.Join(strings.Fields(Plain(messages[0])), " "), titleLength)
 		ref.Author = first(messages[0].GetAuthor().GetLogin(), messages[0].GetAuthor().GetName())
@@ -340,6 +391,9 @@ func (r *roomRun) openThread(ctx workflow.Context, ref *ThreadRef, messages []*R
 			return err
 		}
 	}
+	// The thread is in the index before it runs, so that what it reports
+	// finds it.
+	r.state.Threads = append(r.state.Threads, ref)
 	child := workflow.WithChildOptions(ctx, workflow.ChildWorkflowOptions{
 		WorkflowID: ThreadWorkflowID(r.state.Id, ref.Id),
 		// A thread outlives the run of its room.
@@ -351,9 +405,9 @@ func (r *roomRun) openThread(ctx workflow.Context, ref *ThreadRef, messages []*R
 		LastActive: timestamppb.New(workflow.Now(ctx)),
 	})
 	if err := start.GetChildWorkflowExecution().Get(ctx, nil); err != nil {
+		r.state.Threads = slices.DeleteFunc(r.state.Threads, func(known *ThreadRef) bool { return known == ref })
 		return fmt.Errorf("start thread %s: %w", ref.Id, err)
 	}
-	r.state.Threads = append(r.state.Threads, ref)
 	return nil
 }
 
@@ -409,13 +463,16 @@ func (r *roomRun) fork(ctx workflow.Context, request *ForkThreadRequest) (*ForkT
 	// agent said is context for the conversation.
 	root := proto.Clone(source.Message).(*RoomMessage)
 	root.Id, root.Thread, root.Time, root.External, root.Quiet = rootID, threadID, now, nil, false
+	// A fork asks the agent again, in a room where it answers.
+	hold := r.state.GetSettings().GetAgentReplies() == AgentRepliesOff
+	ensureReads(r.state, now.AsTime())
 	messages := []*RoomMessage{root}
 	var queue []*Inbound
 	transcript := source.Before
 	if root.GetAuthor().GetKind() == AuthorAgent {
 		transcript = append(transcript, root)
 	} else {
-		queue = append(queue, r.inbound(root, who))
+		queue = append(queue, r.inbound(root, who, hold))
 	}
 	if len(request.Parts) > 0 {
 		followID, err := newID(ctx)
@@ -424,10 +481,13 @@ func (r *roomRun) fork(ctx workflow.Context, request *ForkThreadRequest) (*ForkT
 		}
 		follow := &RoomMessage{Id: followID, Room: r.state.Id, Thread: threadID, Author: who.author, Parts: request.Parts, Time: now}
 		messages = append(messages, follow)
-		queue = append(queue, r.inbound(follow, who))
+		queue = append(queue, r.inbound(follow, who, hold))
 	}
-	ref := &ThreadRef{Id: threadID, Root: rootID, ForkedFrom: &ThreadOrigin{Thread: request.Thread, Message: request.Message}}
-	if err := r.openThread(ctx, ref, messages, queue, transcript); err != nil {
+	ref := &ThreadRef{
+		Id: threadID, Root: rootID, ForkedFrom: &ThreadOrigin{Thread: request.Thread, Message: request.Message},
+		AgentJoined: len(queue) > 0 && !hold,
+	}
+	if err := r.openThread(ctx, ref, messages, queue, transcript, who.author.GetLogin()); err != nil {
 		return nil, err
 	}
 	r.remember(&Receipt{ClientId: request.ClientId, Thread: threadID, Message: rootID})
@@ -516,6 +576,10 @@ func (r *roomRun) update(ctx workflow.Context, request *UpdateRoomRequest) (*Roo
 		return nil, err
 	}
 	next.Threads, next.Recent, next.Created = r.state.Threads, r.state.Recent, r.state.Created
+	// A member who is new counts from now, and one who left takes their
+	// read state with them.
+	forgetReads(next)
+	ensureReads(next, workflow.Now(ctx))
 	r.state = next
 	if err := r.publishChange(ctx); err != nil {
 		return nil, err
@@ -624,5 +688,128 @@ func (r *roomRun) remove(ctx workflow.Context, request *DeleteMessageRequest) er
 	if err := publish(ctx, &RoomEvent{Room: r.state.Id, Thread: request.Thread, Event: &naviv1.RoomEvent_MessageDeleted{MessageDeleted: &naviv1.MessageDeleted{Message: request.Message}}}); err != nil {
 		return err
 	}
+	if ref := r.thread(request.Thread); ref != nil && ref.Root != request.Message {
+		unforget(ref, message.GetTime().AsTime())
+	}
 	return workflow.SignalExternalWorkflow(ctx, ThreadWorkflowID(r.state.Id, request.Thread), "", SignalDelete, request).Get(ctx, nil)
+}
+
+// threadActivity takes what a thread reports of its agent into the thread's
+// entry in the index: its state, and a reply it posted.
+func (r *roomRun) threadActivity(report *ThreadActivity) {
+	ref := r.thread(report.GetThread())
+	if ref == nil {
+		return
+	}
+	ref.AgentState = report.GetState()
+	if report.GetReply() != "" {
+		note(ref, report.GetReplyTime().AsTime(), "", true)
+	}
+}
+
+// emojiShortcode matches what a reaction is keyed by.
+var emojiShortcode = regexp.MustCompile(`^[a-z0-9_+-]{1,64}$`)
+
+// shortcode is the emoji of a reaction as the log keeps it: lower case and
+// without colons.
+func shortcode(emoji string) (string, error) {
+	code := strings.ToLower(strings.Trim(strings.TrimSpace(emoji), ":"))
+	if !emojiShortcode.MatchString(code) {
+		return "", fmt.Errorf("%q is not an emoji shortcode: use letters, digits, _, + and -, such as thumbsup", emoji)
+	}
+	return code, nil
+}
+
+// reactor resolves who reacts: a member of the room who has a login, since a
+// reaction is kept by login. The agent does not react.
+func (r *roomRun) reactor(thread, message, emoji string, by *Author) (login, code string, err error) {
+	if message == "" {
+		return "", "", errors.New("a reaction needs a message")
+	}
+	if r.thread(thread) == nil {
+		return "", "", fmt.Errorf("the room has no thread %s", thread)
+	}
+	if code, err = shortcode(emoji); err != nil {
+		return "", "", err
+	}
+	who, err := resolve(r.state, by, RoleMember)
+	if err != nil {
+		return "", "", err
+	}
+	if who.author.GetLogin() == "" {
+		return "", "", errors.New("only a member of the room reacts")
+	}
+	return who.author.Login, code, nil
+}
+
+func (r *roomRun) validateAddReaction(_ workflow.Context, request *AddReactionRequest) error {
+	_, _, err := r.reactor(request.GetThread(), request.GetMessage(), request.GetEmoji(), request.GetAuthor())
+	return err
+}
+
+func (r *roomRun) validateRemoveReaction(_ workflow.Context, request *RemoveReactionRequest) error {
+	_, _, err := r.reactor(request.GetThread(), request.GetMessage(), request.GetEmoji(), request.GetAuthor())
+	return err
+}
+
+// react adds or removes a reaction as an event. The log folds the events, so
+// a reaction that is already there, or one that is not, changes nothing.
+func (r *roomRun) react(ctx workflow.Context, added bool, thread, message, emoji string, by *Author) error {
+	login, code, err := r.reactor(thread, message, emoji, by)
+	if err != nil {
+		return err
+	}
+	if err := r.mutex.Lock(ctx); err != nil {
+		return err
+	}
+	defer r.mutex.Unlock()
+	changed := &naviv1.ReactionChanged{Message: message, Emoji: code, Login: login}
+	event := &RoomEvent{Room: r.state.Id, Thread: thread}
+	if added {
+		event.Event = &naviv1.RoomEvent_ReactionAdded{ReactionAdded: changed}
+	} else {
+		event.Event = &naviv1.RoomEvent_ReactionRemoved{ReactionRemoved: changed}
+	}
+	return publish(ctx, event)
+}
+
+func (r *roomRun) addReaction(ctx workflow.Context, request *AddReactionRequest) error {
+	return r.react(ctx, true, request.Thread, request.Message, request.Emoji, request.Author)
+}
+
+func (r *roomRun) removeReaction(ctx workflow.Context, request *RemoveReactionRequest) error {
+	return r.react(ctx, false, request.Thread, request.Message, request.Emoji, request.Author)
+}
+
+func (r *roomRun) validateMarkRead(_ workflow.Context, request *MarkReadRequest) error {
+	if request.GetCursor() == nil {
+		return errors.New("a read cursor needs a time")
+	}
+	if thread := request.GetThread(); thread != "" && r.thread(thread) == nil {
+		return fmt.Errorf("the room has no thread %s", thread)
+	}
+	_, err := resolve(r.state, request.GetAuthor(), RoleViewer)
+	return err
+}
+
+// markRead moves a member's cursor in a thread, or in the room's timeline. It
+// never moves back, and never past now. An admin who is no member has no read
+// state and gets none.
+func (r *roomRun) markRead(ctx workflow.Context, request *MarkReadRequest) (*Unread, error) {
+	who, err := resolve(r.state, request.Author, RoleViewer)
+	if err != nil {
+		return nil, err
+	}
+	login := who.author.GetLogin()
+	if findMember(r.state, func(member *Member) bool { return strings.EqualFold(member.Login, login) }) == nil {
+		return &Unread{}, nil
+	}
+	now := workflow.Now(ctx)
+	ensureReads(r.state, now)
+	cursor := request.Cursor.AsTime()
+	if cursor.After(now) {
+		cursor = now
+	}
+	advance(r.state, login, request.Thread, cursor)
+	return UnreadOf(r.state, login), nil
 }

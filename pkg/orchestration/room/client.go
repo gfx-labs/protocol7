@@ -123,6 +123,27 @@ func (c *Client) Delete(ctx context.Context, request *DeleteMessageRequest) erro
 	return c.update(ctx, request.Room, UpdateDelete, request, nil)
 }
 
+// AddReaction puts a member's reaction on a message. One that is there stays.
+func (c *Client) AddReaction(ctx context.Context, request *AddReactionRequest) error {
+	return c.update(ctx, request.Room, UpdateAddReaction, request, nil)
+}
+
+// RemoveReaction takes a member's reaction off a message.
+func (c *Client) RemoveReaction(ctx context.Context, request *RemoveReactionRequest) error {
+	return c.update(ctx, request.Room, UpdateRemoveReaction, request, nil)
+}
+
+// MarkRead moves a member's read cursor and returns what they have not read in
+// the room. A client calls it when the person has seen new messages, not on
+// every message: each call is an update of the room's workflow.
+func (c *Client) MarkRead(ctx context.Context, request *MarkReadRequest) (*Unread, error) {
+	var unread *Unread
+	if err := c.update(ctx, request.Room, UpdateRead, request, &unread); err != nil {
+		return nil, err
+	}
+	return unread, nil
+}
+
 // MaxRooms bounds what List returns.
 const MaxRooms = 500
 

@@ -46,9 +46,21 @@ This uses the NATS JetStream deployment that already carries session frames (`pk
 
 ### Who answers
 
-- A message in the room opens a thread with that message as its root, and the thread's agent answers it.
-- A message in a thread is queued for the thread's agent. Messages that arrive during a turn are answered together in the next turn, each with its author, so two people typing at once get one reply.
-- A member can post without waking the agent by marking the message `quiet` (in Discord, a message that starts with a configured prefix, for example `//`). Quiet messages are still shown to the agent in the next turn as context.
+A message in the room opens a thread with that message as its root, in every setting. Whether the agent answers is the room's `agent_replies` (`RoomSettings`):
+
+| Setting | A message that opens a thread | A message in a thread |
+|---|---|---|
+| `ALL` (unset, so every room from before the setting) | wakes the agent | wakes it |
+| `MENTION` | wakes it only if it mentions the agent | wakes it once the agent has joined the thread |
+| `OFF` | wakes nothing | wakes nothing |
+
+A message mentions the agent with a `Mention` part whose login is `agent` (or the room's `agent_handle`), or with `@agent` in its markdown (not inside a longer name or an address). The agent *joins* a thread when it is woken in it: its `ThreadRef.agent_joined` is set, and stays. In `MENTION` a mention in a thread that the agent has not joined brings it in, wherever in the thread it comes.
+
+- A message in a thread that mentions only other people (a `Mention` part for someone else, none for the agent) does not wake the agent, in any setting except `OFF`, where nothing does. A root message is not subject to this.
+- A `quiet` message never wakes the agent, whatever it mentions. A member can post one in Discord with a configured prefix, for example `//`.
+- A message that does not wake the agent is still in the thread, and the thread's workflow keeps it, marked `Inbound.hold`, with the quiet ones. The turn that finally answers is given them as context: `Turn.Messages` lists them in order with `Quiet` set (on the prompt's copy; the log keeps the message as it was), so `Asked` leaves them out and an app that shows quiet messages as context shows these as well. This is how an agent that is brought into a thread late knows what was said before. A thread keeps the root and its latest 200 such messages.
+- Messages that wake the agent and arrive during a turn are answered together in the next turn, each with its author, so two people typing at once get one reply. The turn's identity is the first message that woke it.
+- A fork asks the agent again, unless the room is `OFF`.
 
 ### Sessions
 
@@ -121,7 +133,12 @@ service RoomService {
   rpc ForkThread(ForkThreadRequest) returns (ForkThreadResponse);
   rpc StopTurn(StopTurnRequest) returns (StopTurnResponse);
   rpc ListMessages(ListMessagesRequest) returns (ListMessagesResponse);  // a page of one thread, before a cursor
-  rpc Feed(FeedRequest) returns (stream FeedResponse);                   // events after a cursor
+  rpc Feed(FeedRequest) returns (stream FeedResponse);                   // events after a cursor, and presence
+  rpc AddReaction(AddReactionRequest) returns (AddReactionResponse);
+  rpc RemoveReaction(RemoveReactionRequest) returns (RemoveReactionResponse);
+  rpc MarkRead(MarkReadRequest) returns (MarkReadResponse);
+  rpc Typing(TypingRequest) returns (TypingResponse);                    // ephemeral, not in the log
+  rpc ListRoomCandidates(ListRoomCandidatesRequest) returns (ListRoomCandidatesResponse);
 }
 
 message PostMessageRequest {
@@ -162,6 +179,38 @@ The agent's reply is a message with `author.kind = AGENT`, written by the thread
 
 `EditMessage` replaces the parts of a message and `DeleteMessage` removes one (`MessageEdited` and `MessageDeleted` events). The room reads the message from the log to check its author: only the author edits a message, and the author or an owner deletes it. A message that still waits for its turn is changed in the thread's queue, so the turn is asked the new text, or nothing; one that was answered is changed in the log only, and the agent is not asked again. A fork's transcript has the edits and leaves out the deleted messages. `ListMessages` reads the room's whole log and folds it, so its cost grows with the room; an index of threads would replace that. It returns a page of one thread, oldest first, as the messages stand now. The cursor is the stream sequence of the event that posted a message, and `next` is the cursor of the older page. The response also has `cursor`, the newest stream sequence when the page was read, so that a client reads history and then follows the feed from there without a gap, and `running`, the thread's `TurnStarted` and latest `TurnProgress` while a turn runs, so that a page opened mid-turn shows the reply in the making.
 
+## What a Slack-like page needs
+
+The room's pieces below are in the SDK so that a page can show a room as a channel: a timeline of threads, each with a summary, reactions, unread markers and who is typing.
+
+### Thread summaries
+
+`ThreadRef` in the room's index has, besides what it had: `reply_count` (messages after the root, the agent's included), `participants` (logins of the members who posted, the latest first, at most 8), `last_reply_at` (unset with no reply), `agent_state` (`IDLE`, `WORKING` or `FAILED`; unset is idle) and `agent_joined`. A page renders the timeline from `GetRoom` alone.
+
+The room keeps them current without reading a thread: it updates them when it takes a post, and each thread tells the room when a turn starts (`WORKING`) and ends (`IDLE`, or `FAILED` when the turn ended with an error, until the next turn), with the agent's reply, as a `ThreadActivity` signal to the room (`SignalThread`). A deleted reply is taken off the count. Participants are not taken back. A client that follows the feed updates its copy from the events (a `message_posted` is a reply, `turn_started` and `turn_ended` are the agent's state) and reads `GetRoom` again after a gap.
+
+The signal is sent only by threads that began after the change (`workflow.GetVersion` `thread-activity`): a thread that ran turns before it replays without it, and its entry keeps `agent_state` unset. The room's workflow has no new command for rooms that stay on `ALL`.
+
+### Reactions
+
+`AddReaction` and `RemoveReaction` (updates `add-reaction` and `remove-reaction` of the room) put a member's emoji on a message or take it off. An emoji is a shortcode (`thumbsup`, with or without colons, lower-cased, letters, digits, `_`, `+`, `-`), kept per member per message. Each is a `reaction_added` or `reaction_removed` event in the log, and the log folds them: `ListMessages` returns each message with `reactions` (the emoji in order of first use, each with the logins that put it there), and a client that follows `Feed` from the page's `cursor` applies the same events to its copy. An emoji added twice or removed when it is not there changes nothing. A viewer may not react, a guest has no login to keep it by, and the agent does not react. A reaction to a message the log does not have is ignored when the log is read.
+
+### Read state
+
+`MarkRead(room, thread, cursor)` moves the caller's cursor in a thread, or in the room's timeline when `thread` is empty. The cursor is a time: the `time` of the newest message of the thread the caller has seen, and, for the timeline, the `created` time of the newest thread they have seen. It never moves back and is cut to now. The state is the room workflow's, in `RoomState.reads`, one `MemberRead` per member, and so follows the person across devices. A call is an update of the room's workflow, so a client sends it when a person has looked at new messages, not on every one.
+
+Unread counts are made from the room's index, not the log: the timeline's count is the threads opened after the timeline cursor, and a thread's is the replies after its cursor, counted from the times of the thread's latest 100 messages (`ThreadRef.activity`), so it says at most 100. A member's own post moves their cursor, as in Slack: the thread, or the timeline for a thread they open. A member who is new, or whom the room first counts (a room from before read state, at its next post), has read everything before then.
+
+`room.View(state, login)` is the room as that member may read it, with the read state of all members and the thread activity left out, and `room.UnreadOf` is what they have not read. `GetRoom` returns `unread` for the caller and `ListRooms` returns `unread` by room, with `Unread{timeline, threads, total}`. `MarkRead` returns the new `Unread`. An admin who is no member has no read state.
+
+### Typing and presence
+
+`Typing(room, thread)` is not an event and goes through no workflow. `Log.Typing` publishes a message on core NATS, `p7.room.<room>.typing`, a subject outside the `p7-rooms` stream, so nothing is stored. `Log.WatchTyping` subscribes, and a reader that is not subscribed loses it. The time to live is the reader's: `room.Presence` is a tracker for one reader (one `Feed`) that is fed the typing signals and the events it passes on, and `Snapshot` gives the room's members who posted or typed within `ActiveFor` (2 minutes), the latest first, with `typing` set when the last typing is within `TypingFor` (6 seconds, so a client resends every 3 seconds). `Feed` sends a `Presence` update when that changes (and the reader's clock expires typing), and the history of a room has none of it.
+
+### Members
+
+An owner adds a person with `UpdateRoom` (`upsert_members`) by their navi login, and the person reads and writes the room by their role there. `ListRoomCandidates` lists the people of the project that may be added: the people the project's access policy knows, without those who are already members of the room. The SDK holds the messages; navi answers them, since the people are navi's.
+
 ## Gateways
 
 A gateway is a process per platform, in `pkg/transport/gateway/<platform>`, that the app deploys. The first and only one planned is `discord`. It holds the bot token (through PDP) and a navi credential with the gateway role, which may set `author` on a post.
@@ -183,11 +232,13 @@ func Room(ctx workflow.Context, state *RoomState) error
 func NewThread(options Options) func(ctx workflow.Context, state *ThreadState) error
 ```
 
-The room takes updates `post`, `fork`, `update-room` and `stop`. `post` without a thread allocates the thread ID, publishes the message, starts the thread child and returns the thread and message IDs. `post` to a thread is forwarded to the thread child as a signal (a workflow cannot send another an update) and returns once the signal is delivered, not when the reply is done. The thread is started with `ParentClosePolicy` abandon and signalled by ID, so it outlives the room's continue-as-new. Each update checks `client_id` against the room's recent IDs before doing anything, so a retry after a timeout returns the first result.
+The room takes updates `post`, `fork`, `update-room`, `stop`, `edit-message`, `delete-message`, `add-reaction`, `remove-reaction` and `mark-read`, and the signal `thread-activity` from its threads. `post` without a thread allocates the thread ID, publishes the message, starts the thread child and returns the thread and message IDs. `post` to a thread is forwarded to the thread child as a signal (a workflow cannot send another an update) and returns once the signal is delivered, not when the reply is done. The thread is started with `ParentClosePolicy` abandon and signalled by ID, so it outlives the room's continue-as-new. Each update checks `client_id` against the room's recent IDs before doing anything, so a retry after a timeout returns the first result.
 
 Events are published by an activity in the workflow that made the change, with the event ID (recorded in history before the publish) as the JetStream message ID. JetStream drops a copy only within its duplicate window, so readers also drop an event whose ID they have already applied (`stream.Rooms.Read` keeps the last 4096 IDs of the read). A reader that resumes from a cursor cannot know the IDs before it, so a copy stored after the window and read after the cursor would pass twice. A publish retries for seconds, far inside the window of ten minutes, so this is a hazard of an outage, not of normal running.
 
 A turn runs with the identity that the room resolved when it handed the message to the thread: the room puts the member's models and credentials, or the room's, in the message (`Inbound`), so the thread does not read the room's settings. A change of the room's settings reaches a thread with its next message. The room trusts the author of a request, including `admin` and a platform account: its callers (the RoomService handler and the gateways) set them from who is authenticated, and Temporal's access is the boundary.
+
+The room decides at a post whether it wakes the agent (see "Who answers") and tells the thread with `Inbound.hold`. The thread keeps what it was told and starts a turn only for a message that is not held and not quiet.
 
 A turn that fails (the session cannot open, the harness refuses every model) consumes the messages it was to answer: the failure is in its `TurnEnded` event and the people send again, as in a chat. Requeueing them would loop on a failure that does not pass. A post that fails after its message was published (the thread cannot be signalled) is not remembered, so a retry publishes the message again; the events come first so that a reply never precedes its question.
 
@@ -205,7 +256,7 @@ Rooms are how people use p7 in navi. A person starts work by posting in a room, 
 
 ## Phases
 
-1. SDK (built): `room.proto` and generated code, `pkg/orchestration/room` (Room and Thread workflows, the log, the idle and reopen logic, a Temporal client), the room stream in `pkg/transport/stream`, `p7.TextPrompt.Models`, and a test with the real shim and a scripted agent on the Temporal dev server and an embedded NATS that runs a room message, a thread reply, a quiet message, a stop, two queued messages, a fork, an idle close and a resumed feed. Phase 2 added the progress events, edit, delete and ListMessages to it. An app registers the rooms with `room.Register(worker, room.Options{...})`: the prompt, the session template, the tools and the permission handler are its own.
+1. SDK (built): `room.proto` and generated code, `pkg/orchestration/room` (Room and Thread workflows, the log, the idle and reopen logic, a Temporal client), the room stream in `pkg/transport/stream`, `p7.TextPrompt.Models`, and a test with the real shim and a scripted agent on the Temporal dev server and an embedded NATS that runs a room message, a thread reply, a quiet message, a stop, two queued messages, a fork, an idle close and a resumed feed. Phase 2 added the progress events, edit, delete and ListMessages to it. The Slack-like pieces (when the agent answers, thread summaries, reactions, read state, typing and presence, room candidates) came after. An app registers the rooms with `room.Register(worker, room.Options{...})`: the prompt, the session template, the tools and the permission handler are its own.
 2. navi: the RoomService handler in protocol7-selfdev, the rooms UI (room list, room view with threads, thread view with fork from a message, live replies from the feed), room settings with members and identities, and the navi page described in "In navi": rooms as the home page, work chats in the trace, escalations as threads.
 3. Discord gateway, with one room bound to a test channel on our server.
 

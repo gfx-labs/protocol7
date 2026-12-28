@@ -15,7 +15,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file navi/v1/room.proto.
  */
 export const file_navi_v1_room: GenFile = /*@__PURE__*/
-  fileDesc("ChJuYXZpL3YxL3Jvb20ucHJvdG8SB25hdmkudjEiyQEKBk1lbWJlchINCgVsb2dpbhgBIAEoCRIMCgRuYW1lGAIgASgJEhsKBHJvbGUYAyABKA4yDS5uYXZpLnYxLlJvbGUSLwoIYWNjb3VudHMYBCADKAsyHS5uYXZpLnYxLk1lbWJlci5BY2NvdW50c0VudHJ5Eg4KBm1vZGVscxgFIAMoCRITCgtjcmVkZW50aWFscxgGIAEoCRovCg1BY2NvdW50c0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiLAoHQmluZGluZxIQCghwbGF0Zm9ybRgBIAEoCRIPCgdjaGFubmVsGAIgASgJIngKDFJvb21TZXR0aW5ncxIOCgZtb2RlbHMYASADKAkSEwoLY3JlZGVudGlhbHMYAiABKAkSLQoKaWRsZV9saW1pdBgDIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIUCgxhbGxvd19ndWVzdHMYBCABKAgiegoGQXV0aG9yEiEKBGtpbmQYASABKA4yEy5uYXZpLnYxLkF1dGhvcktpbmQSDQoFbG9naW4YAiABKAkSDAoEbmFtZRgDIAEoCRIQCghwbGF0Zm9ybRgEIAEoCRIPCgdhY2NvdW50GAUgASgJEg0KBWFkbWluGAYgASgIIpUBCgRQYXJ0EhIKCG1hcmtkb3duGAEgASgJSAASIwoHbWVudGlvbhgCIAEoCzIQLm5hdmkudjEuTWVudGlvbkgAEikKCmF0dGFjaG1lbnQYAyABKAsyEy5uYXZpLnYxLkF0dGFjaG1lbnRIABIhCgZjaG9pY2UYBCABKAsyDy5uYXZpLnYxLkNob2ljZUgAQgYKBHBhcnQiGAoHTWVudGlvbhINCgVsb2dpbhgBIAEoCSJQCgpBdHRhY2htZW50EgwKBG5hbWUYASABKAkSFAoMY29udGVudF90eXBlGAIgASgJEhAKCGFydGlmYWN0GAMgASgJEgwKBHNpemUYBCABKAMiIwoGQ2hvaWNlEgoKAmlkGAEgASgJEg0KBWxhYmVsGAIgASgJIlEKC0V4dGVybmFsUmVmEhAKCHBsYXRmb3JtGAEgASgJEg8KB2NoYW5uZWwYAiABKAkSDgoGdGhyZWFkGAMgASgJEg8KB21lc3NhZ2UYBCABKAkigwIKC1Jvb21NZXNzYWdlEgoKAmlkGAEgASgJEgwKBHJvb20YAiABKAkSDgoGdGhyZWFkGAMgASgJEh8KBmF1dGhvchgEIAEoCzIPLm5hdmkudjEuQXV0aG9yEhwKBXBhcnRzGAUgAygLMg0ubmF2aS52MS5QYXJ0Eg0KBXF1aWV0GAYgASgIEiYKCGV4dGVybmFsGAcgAygLMhQubmF2aS52MS5FeHRlcm5hbFJlZhIoCgR0aW1lGAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIqCgZlZGl0ZWQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIi8KDFRocmVhZE9yaWdpbhIOCgZ0aHJlYWQYASABKAkSDwoHbWVzc2FnZRgCIAEoCSLFAQoJVGhyZWFkUmVmEgoKAmlkGAEgASgJEgwKBHJvb3QYAiABKAkSKgoLZm9ya2VkX2Zyb20YAyABKAsyFS5uYXZpLnYxLlRocmVhZE9yaWdpbhIrCgdjcmVhdGVkGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgV0aXRsZRgFIAEoCRIOCgZhdXRob3IYBiABKAkSJgoIZXh0ZXJuYWwYByADKAsyFC5uYXZpLnYxLkV4dGVybmFsUmVmIj0KB1JlY2VpcHQSEQoJY2xpZW50X2lkGAEgASgJEg4KBnRocmVhZBgCIAEoCRIPCgdtZXNzYWdlGAMgASgJIpkCCglSb29tU3RhdGUSCgoCaWQYASABKAkSDwoHcHJvamVjdBgCIAEoCRIMCgRuYW1lGAMgASgJEicKCHNldHRpbmdzGAQgASgLMhUubmF2aS52MS5Sb29tU2V0dGluZ3MSIAoHbWVtYmVycxgFIAMoCzIPLm5hdmkudjEuTWVtYmVyEiIKCGJpbmRpbmdzGAYgAygLMhAubmF2aS52MS5CaW5kaW5nEiMKB3RocmVhZHMYByADKAsyEi5uYXZpLnYxLlRocmVhZFJlZhIgCgZyZWNlbnQYCCADKAsyEC5uYXZpLnYxLlJlY2VpcHQSKwoHY3JlYXRlZBgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAimgEKB0luYm91bmQSJQoHbWVzc2FnZRgBIAEoCzIULm5hdmkudjEuUm9vbU1lc3NhZ2USDgoGbW9kZWxzGAIgAygJEhMKC2NyZWRlbnRpYWxzGAMgASgJEi0KCmlkbGVfbGltaXQYBCABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SFAoMb25fYmVoYWxmX29mGAUgASgJIuIDCgtUaHJlYWRTdGF0ZRIMCgRyb29tGAEgASgJEg8KB3Byb2plY3QYAiABKAkSCgoCaWQYAyABKAkSDAoEcm9vdBgEIAEoCRIqCgtmb3JrZWRfZnJvbRgFIAEoCzIVLm5hdmkudjEuVGhyZWFkT3JpZ2luEh8KBXF1ZXVlGAYgAygLMhAubmF2aS52MS5JbmJvdW5kEiEKB3Nlc3Npb24YByABKAsyEC5uYXZpLnYxLlNlc3Npb24SDgoGc3RhdHVzGAggASgJEg0KBXR1cm5zGAkgASgFEiIKB2hpc3RvcnkYCiADKAsyES5uYXZpLnYxLkV4Y2hhbmdlEigKCnRyYW5zY3JpcHQYCyADKAsyFC5uYXZpLnYxLlJvb21NZXNzYWdlEg8KB2JyaWVmZWQYDCABKAgSDQoFZXJyb3IYDSABKAkSLwoLbGFzdF9hY3RpdmUYDiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi0KCmlkbGVfbGltaXQYDyABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SFAoMY3VycmVudF90dXJuGBAgASgJEhIKCnJlY292ZXJpZXMYESABKAUSEwoLY3JlZGVudGlhbHMYEiABKAkiWQoKVHJhbnNjcmlwdBIkCgZiZWZvcmUYASADKAsyFC5uYXZpLnYxLlJvb21NZXNzYWdlEiUKB21lc3NhZ2UYAiABKAsyFC5uYXZpLnYxLlJvb21NZXNzYWdlIuQDCglSb29tRXZlbnQSCgoCaWQYASABKAkSDAoEcm9vbRgCIAEoCRIOCgZ0aHJlYWQYAyABKAkSKAoEdGltZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoObWVzc2FnZV9wb3N0ZWQYCiABKAsyFC5uYXZpLnYxLlJvb21NZXNzYWdlSAASLgoNdGhyZWFkX29wZW5lZBgLIAEoCzIVLm5hdmkudjEuVGhyZWFkT3BlbmVkSAASLAoMdHVybl9zdGFydGVkGAwgASgLMhQubmF2aS52MS5UdXJuU3RhcnRlZEgAEigKCnR1cm5fZW5kZWQYDSABKAsyEi5uYXZpLnYxLlR1cm5FbmRlZEgAEiwKDHJvb21fY2hhbmdlZBgOIAEoCzIULm5hdmkudjEuUm9vbUNoYW5nZWRIABIuCg10dXJuX3Byb2dyZXNzGA8gASgLMhUubmF2aS52MS5UdXJuUHJvZ3Jlc3NIABIwCg5tZXNzYWdlX2VkaXRlZBgQIAEoCzIWLm5hdmkudjEuTWVzc2FnZUVkaXRlZEgAEjIKD21lc3NhZ2VfZGVsZXRlZBgRIAEoCzIXLm5hdmkudjEuTWVzc2FnZURlbGV0ZWRIAEIHCgVldmVudCJICgxUaHJlYWRPcGVuZWQSDAoEcm9vdBgBIAEoCRIqCgtmb3JrZWRfZnJvbRgCIAEoCzIVLm5hdmkudjEuVGhyZWFkT3JpZ2luIlMKC1R1cm5TdGFydGVkEgwKBHR1cm4YASABKAkSEAoIbWVzc2FnZXMYAiADKAkSFAoMb25fYmVoYWxmX29mGAMgASgJEg4KBm1vZGVscxgEIAMoCSJMCglUdXJuRW5kZWQSDAoEdHVybhgBIAEoCRITCgtzdG9wX3JlYXNvbhgCIAEoCRINCgVlcnJvchgDIAEoCRINCgVyZXBseRgEIAEoCSJjCgxUdXJuUHJvZ3Jlc3MSDAoEdHVybhgBIAEoCRIMCgR0ZXh0GAIgASgJEhEKCXRydW5jYXRlZBgDIAEoCBIkCgV0b29scxgEIAMoCzIVLm5hdmkudjEuVG9vbFByb2dyZXNzIkcKDFRvb2xQcm9ncmVzcxIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRIMCgRraW5kGAMgASgJEg4KBnN0YXR1cxgEIAEoCSJqCg1NZXNzYWdlRWRpdGVkEg8KB21lc3NhZ2UYASABKAkSHAoFcGFydHMYAiADKAsyDS5uYXZpLnYxLlBhcnQSKgoGZWRpdGVkGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIhCg5NZXNzYWdlRGVsZXRlZBIPCgdtZXNzYWdlGAEgASgJIooBCgtSb29tQ2hhbmdlZBIMCgRuYW1lGAEgASgJEicKCHNldHRpbmdzGAIgASgLMhUubmF2aS52MS5Sb29tU2V0dGluZ3MSIAoHbWVtYmVycxgDIAMoCzIPLm5hdmkudjEuTWVtYmVyEiIKCGJpbmRpbmdzGAQgAygLMhAubmF2aS52MS5CaW5kaW5nIqEBChFDcmVhdGVSb29tUmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJEgwKBG5hbWUYAiABKAkSJwoIc2V0dGluZ3MYAyABKAsyFS5uYXZpLnYxLlJvb21TZXR0aW5ncxIgCgdtZW1iZXJzGAQgAygLMg8ubmF2aS52MS5NZW1iZXISIgoIYmluZGluZ3MYBSADKAsyEC5uYXZpLnYxLkJpbmRpbmciNgoSQ3JlYXRlUm9vbVJlc3BvbnNlEiAKBHJvb20YASABKAsyEi5uYXZpLnYxLlJvb21TdGF0ZSIvCg5HZXRSb29tUmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJEgwKBHJvb20YAiABKAkiMwoPR2V0Um9vbVJlc3BvbnNlEiAKBHJvb20YASABKAsyEi5uYXZpLnYxLlJvb21TdGF0ZSIjChBMaXN0Um9vbXNSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkiNgoRTGlzdFJvb21zUmVzcG9uc2USIQoFcm9vbXMYASADKAsyEi5uYXZpLnYxLlJvb21TdGF0ZSKaAgoRVXBkYXRlUm9vbVJlcXVlc3QSDwoHcHJvamVjdBgBIAEoCRIMCgRyb29tGAIgASgJEhsKAmJ5GAMgASgLMg8ubmF2aS52MS5BdXRob3ISDAoEbmFtZRgEIAEoCRInCghzZXR0aW5ncxgFIAEoCzIVLm5hdmkudjEuUm9vbVNldHRpbmdzEicKDnVwc2VydF9tZW1iZXJzGAYgAygLMg8ubmF2aS52MS5NZW1iZXISFgoOcmVtb3ZlX21lbWJlcnMYByADKAkSJgoMYWRkX2JpbmRpbmdzGAggAygLMhAubmF2aS52MS5CaW5kaW5nEikKD3JlbW92ZV9iaW5kaW5ncxgJIAMoCzIQLm5hdmkudjEuQmluZGluZyI2ChJVcGRhdGVSb29tUmVzcG9uc2USIAoEcm9vbRgBIAEoCzISLm5hdmkudjEuUm9vbVN0YXRlIswBChJQb3N0TWVzc2FnZVJlcXVlc3QSDwoHcHJvamVjdBgBIAEoCRIMCgRyb29tGAIgASgJEg4KBnRocmVhZBgDIAEoCRIRCgljbGllbnRfaWQYBCABKAkSHwoGYXV0aG9yGAUgASgLMg8ubmF2aS52MS5BdXRob3ISHAoFcGFydHMYBiADKAsyDS5uYXZpLnYxLlBhcnQSDQoFcXVpZXQYByABKAgSJgoIZXh0ZXJuYWwYCCABKAsyFC5uYXZpLnYxLkV4dGVybmFsUmVmIjYKE1Bvc3RNZXNzYWdlUmVzcG9uc2USDgoGdGhyZWFkGAEgASgJEg8KB21lc3NhZ2UYAiABKAkikwEKEkVkaXRNZXNzYWdlUmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJEgwKBHJvb20YAiABKAkSDgoGdGhyZWFkGAMgASgJEg8KB21lc3NhZ2UYBCABKAkSHwoGYXV0aG9yGAUgASgLMg8ubmF2aS52MS5BdXRob3ISHAoFcGFydHMYBiADKAsyDS5uYXZpLnYxLlBhcnQiFQoTRWRpdE1lc3NhZ2VSZXNwb25zZSJ3ChREZWxldGVNZXNzYWdlUmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJEgwKBHJvb20YAiABKAkSDgoGdGhyZWFkGAMgASgJEg8KB21lc3NhZ2UYBCABKAkSHwoGYXV0aG9yGAUgASgLMg8ubmF2aS52MS5BdXRob3IiFwoVRGVsZXRlTWVzc2FnZVJlc3BvbnNlIqUBChFGb3JrVGhyZWFkUmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJEgwKBHJvb20YAiABKAkSDgoGdGhyZWFkGAMgASgJEg8KB21lc3NhZ2UYBCABKAkSEQoJY2xpZW50X2lkGAUgASgJEh8KBmF1dGhvchgGIAEoCzIPLm5hdmkudjEuQXV0aG9yEhwKBXBhcnRzGAcgAygLMg0ubmF2aS52MS5QYXJ0IjUKEkZvcmtUaHJlYWRSZXNwb25zZRIOCgZ0aHJlYWQYASABKAkSDwoHbWVzc2FnZRgCIAEoCSJuCg9TdG9wVHVyblJlcXVlc3QSDwoHcHJvamVjdBgBIAEoCRIMCgRyb29tGAIgASgJEg4KBnRocmVhZBgDIAEoCRIbCgJieRgEIAEoCzIPLm5hdmkudjEuQXV0aG9yEg8KB2Rpc2NhcmQYBSABKAgiEgoQU3RvcFR1cm5SZXNwb25zZSJjChNMaXN0TWVzc2FnZXNSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSDAoEcm9vbRgCIAEoCRIOCgZ0aHJlYWQYAyABKAkSDgoGYmVmb3JlGAQgASgEEg0KBWxpbWl0GAUgASgFIoEBChRMaXN0TWVzc2FnZXNSZXNwb25zZRImCghtZXNzYWdlcxgBIAMoCzIULm5hdmkudjEuUm9vbU1lc3NhZ2USDAoEbmV4dBgCIAEoBBIOCgZjdXJzb3IYAyABKAQSIwoHcnVubmluZxgEIAMoCzISLm5hdmkudjEuUm9vbUV2ZW50IjsKC0ZlZWRSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSDAoEcm9vbRgCIAEoCRINCgVhZnRlchgDIAEoBCJcCgxGZWVkUmVzcG9uc2USIwoFZW50cnkYASABKAsyEi5uYXZpLnYxLkZlZWRFbnRyeUgAEh0KBHBpbmcYAiABKAsyDS5uYXZpLnYxLlBpbmdIAEIICgZ1cGRhdGUiOwoJRmVlZEVudHJ5EgsKA3NlcRgBIAEoBBIhCgVldmVudBgCIAEoCzISLm5hdmkudjEuUm9vbUV2ZW50Kk4KBFJvbGUSFAoQUk9MRV9VTlNQRUNJRklFRBAAEg4KClJPTEVfT1dORVIQARIPCgtST0xFX01FTUJFUhACEg8KC1JPTEVfVklFV0VSEAMqbgoKQXV0aG9yS2luZBIbChdBVVRIT1JfS0lORF9VTlNQRUNJRklFRBAAEhUKEUFVVEhPUl9LSU5EX0hVTUFOEAESFQoRQVVUSE9SX0tJTkRfR1VFU1QQAhIVChFBVVRIT1JfS0lORF9BR0VOVBADMtgGCgtSb29tU2VydmljZRJLCgpDcmVhdGVSb29tEhoubmF2aS52MS5DcmVhdGVSb29tUmVxdWVzdBobLm5hdmkudjEuQ3JlYXRlUm9vbVJlc3BvbnNlIgTg4BgCEkUKB0dldFJvb20SFy5uYXZpLnYxLkdldFJvb21SZXF1ZXN0GhgubmF2aS52MS5HZXRSb29tUmVzcG9uc2UiB5ACAeDgGAESSwoJTGlzdFJvb21zEhkubmF2aS52MS5MaXN0Um9vbXNSZXF1ZXN0GhoubmF2aS52MS5MaXN0Um9vbXNSZXNwb25zZSIHkAIB4OAYARJLCgpVcGRhdGVSb29tEhoubmF2aS52MS5VcGRhdGVSb29tUmVxdWVzdBobLm5hdmkudjEuVXBkYXRlUm9vbVJlc3BvbnNlIgTg4BgCEk4KC1Bvc3RNZXNzYWdlEhsubmF2aS52MS5Qb3N0TWVzc2FnZVJlcXVlc3QaHC5uYXZpLnYxLlBvc3RNZXNzYWdlUmVzcG9uc2UiBODgGAISTgoLRWRpdE1lc3NhZ2USGy5uYXZpLnYxLkVkaXRNZXNzYWdlUmVxdWVzdBocLm5hdmkudjEuRWRpdE1lc3NhZ2VSZXNwb25zZSIE4OAYAhJUCg1EZWxldGVNZXNzYWdlEh0ubmF2aS52MS5EZWxldGVNZXNzYWdlUmVxdWVzdBoeLm5hdmkudjEuRGVsZXRlTWVzc2FnZVJlc3BvbnNlIgTg4BgCEksKCkZvcmtUaHJlYWQSGi5uYXZpLnYxLkZvcmtUaHJlYWRSZXF1ZXN0GhsubmF2aS52MS5Gb3JrVGhyZWFkUmVzcG9uc2UiBODgGAISRQoIU3RvcFR1cm4SGC5uYXZpLnYxLlN0b3BUdXJuUmVxdWVzdBoZLm5hdmkudjEuU3RvcFR1cm5SZXNwb25zZSIE4OAYAhJUCgxMaXN0TWVzc2FnZXMSHC5uYXZpLnYxLkxpc3RNZXNzYWdlc1JlcXVlc3QaHS5uYXZpLnYxLkxpc3RNZXNzYWdlc1Jlc3BvbnNlIgeQAgHg4BgBEjsKBEZlZWQSFC5uYXZpLnYxLkZlZWRSZXF1ZXN0GhUubmF2aS52MS5GZWVkUmVzcG9uc2UiBODgGAEwAUJEWkJnaXRodWIuY29tL2dmeC1sYWJzL3Byb3RvY29sNy9wa2cvdHJhbnNwb3J0L25hdmlhcGkvbmF2aS92MTtuYXZpdjFiBnByb3RvMw", [file_google_protobuf_duration, file_google_protobuf_timestamp, file_navi_v1_chat, file_navi_v1_common]);
+  fileDesc("ChJuYXZpL3YxL3Jvb20ucHJvdG8SB25hdmkudjEiyQEKBk1lbWJlchINCgVsb2dpbhgBIAEoCRIMCgRuYW1lGAIgASgJEhsKBHJvbGUYAyABKA4yDS5uYXZpLnYxLlJvbGUSLwoIYWNjb3VudHMYBCADKAsyHS5uYXZpLnYxLk1lbWJlci5BY2NvdW50c0VudHJ5Eg4KBm1vZGVscxgFIAMoCRITCgtjcmVkZW50aWFscxgGIAEoCRovCg1BY2NvdW50c0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiLAoHQmluZGluZxIQCghwbGF0Zm9ybRgBIAEoCRIPCgdjaGFubmVsGAIgASgJIrwBCgxSb29tU2V0dGluZ3MSDgoGbW9kZWxzGAEgAygJEhMKC2NyZWRlbnRpYWxzGAIgASgJEi0KCmlkbGVfbGltaXQYAyABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SFAoMYWxsb3dfZ3Vlc3RzGAQgASgIEiwKDWFnZW50X3JlcGxpZXMYBSABKA4yFS5uYXZpLnYxLkFnZW50UmVwbGllcxIUCgxhZ2VudF9oYW5kbGUYBiABKAkiegoGQXV0aG9yEiEKBGtpbmQYASABKA4yEy5uYXZpLnYxLkF1dGhvcktpbmQSDQoFbG9naW4YAiABKAkSDAoEbmFtZRgDIAEoCRIQCghwbGF0Zm9ybRgEIAEoCRIPCgdhY2NvdW50GAUgASgJEg0KBWFkbWluGAYgASgIIpUBCgRQYXJ0EhIKCG1hcmtkb3duGAEgASgJSAASIwoHbWVudGlvbhgCIAEoCzIQLm5hdmkudjEuTWVudGlvbkgAEikKCmF0dGFjaG1lbnQYAyABKAsyEy5uYXZpLnYxLkF0dGFjaG1lbnRIABIhCgZjaG9pY2UYBCABKAsyDy5uYXZpLnYxLkNob2ljZUgAQgYKBHBhcnQiGAoHTWVudGlvbhINCgVsb2dpbhgBIAEoCSJQCgpBdHRhY2htZW50EgwKBG5hbWUYASABKAkSFAoMY29udGVudF90eXBlGAIgASgJEhAKCGFydGlmYWN0GAMgASgJEgwKBHNpemUYBCABKAMiIwoGQ2hvaWNlEgoKAmlkGAEgASgJEg0KBWxhYmVsGAIgASgJIlEKC0V4dGVybmFsUmVmEhAKCHBsYXRmb3JtGAEgASgJEg8KB2NoYW5uZWwYAiABKAkSDgoGdGhyZWFkGAMgASgJEg8KB21lc3NhZ2UYBCABKAkiqQIKC1Jvb21NZXNzYWdlEgoKAmlkGAEgASgJEgwKBHJvb20YAiABKAkSDgoGdGhyZWFkGAMgASgJEh8KBmF1dGhvchgEIAEoCzIPLm5hdmkudjEuQXV0aG9yEhwKBXBhcnRzGAUgAygLMg0ubmF2aS52MS5QYXJ0Eg0KBXF1aWV0GAYgASgIEiYKCGV4dGVybmFsGAcgAygLMhQubmF2aS52MS5FeHRlcm5hbFJlZhIoCgR0aW1lGAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIqCgZlZGl0ZWQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEiQKCXJlYWN0aW9ucxgKIAMoCzIRLm5hdmkudjEuUmVhY3Rpb24iKQoIUmVhY3Rpb24SDQoFZW1vamkYASABKAkSDgoGbG9naW5zGAIgAygJIi8KDFRocmVhZE9yaWdpbhIOCgZ0aHJlYWQYASABKAkSDwoHbWVzc2FnZRgCIAEoCSL1AgoJVGhyZWFkUmVmEgoKAmlkGAEgASgJEgwKBHJvb3QYAiABKAkSKgoLZm9ya2VkX2Zyb20YAyABKAsyFS5uYXZpLnYxLlRocmVhZE9yaWdpbhIrCgdjcmVhdGVkGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgV0aXRsZRgFIAEoCRIOCgZhdXRob3IYBiABKAkSJgoIZXh0ZXJuYWwYByADKAsyFC5uYXZpLnYxLkV4dGVybmFsUmVmEhMKC3JlcGx5X2NvdW50GAggASgFEhQKDHBhcnRpY2lwYW50cxgJIAMoCRIxCg1sYXN0X3JlcGx5X2F0GAogASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIoCgthZ2VudF9zdGF0ZRgLIAEoDjITLm5hdmkudjEuQWdlbnRTdGF0ZRIUCgxhZ2VudF9qb2luZWQYDCABKAgSEAoIYWN0aXZpdHkYDSADKAMiPQoHUmVjZWlwdBIRCgljbGllbnRfaWQYASABKAkSDgoGdGhyZWFkGAIgASgJEg8KB21lc3NhZ2UYAyABKAkivQIKCVJvb21TdGF0ZRIKCgJpZBgBIAEoCRIPCgdwcm9qZWN0GAIgASgJEgwKBG5hbWUYAyABKAkSJwoIc2V0dGluZ3MYBCABKAsyFS5uYXZpLnYxLlJvb21TZXR0aW5ncxIgCgdtZW1iZXJzGAUgAygLMg8ubmF2aS52MS5NZW1iZXISIgoIYmluZGluZ3MYBiADKAsyEC5uYXZpLnYxLkJpbmRpbmcSIwoHdGhyZWFkcxgHIAMoCzISLm5hdmkudjEuVGhyZWFkUmVmEiAKBnJlY2VudBgIIAMoCzIQLm5hdmkudjEuUmVjZWlwdBIrCgdjcmVhdGVkGAkgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIiCgVyZWFkcxgKIAMoCzITLm5hdmkudjEuTWVtYmVyUmVhZCKaAQoKTWVtYmVyUmVhZBINCgVsb2dpbhgBIAEoCRIpCgVzaW5jZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLAoIdGltZWxpbmUYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEiQKB3RocmVhZHMYBCADKAsyEy5uYXZpLnYxLlRocmVhZFJlYWQiRgoKVGhyZWFkUmVhZBIOCgZ0aHJlYWQYASABKAkSKAoEcmVhZBgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiiAEKBlVucmVhZBIQCgh0aW1lbGluZRgBIAEoBRItCgd0aHJlYWRzGAIgAygLMhwubmF2aS52MS5VbnJlYWQuVGhyZWFkc0VudHJ5Eg0KBXRvdGFsGAMgASgFGi4KDFRocmVhZHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAU6AjgBIqgBCgdJbmJvdW5kEiUKB21lc3NhZ2UYASABKAsyFC5uYXZpLnYxLlJvb21NZXNzYWdlEg4KBm1vZGVscxgCIAMoCRITCgtjcmVkZW50aWFscxgDIAEoCRItCgppZGxlX2xpbWl0GAQgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEhQKDG9uX2JlaGFsZl9vZhgFIAEoCRIMCgRob2xkGAYgASgIIoMBCg5UaHJlYWRBY3Rpdml0eRIOCgZ0aHJlYWQYASABKAkSIgoFc3RhdGUYAiABKA4yEy5uYXZpLnYxLkFnZW50U3RhdGUSDQoFcmVwbHkYAyABKAkSLgoKcmVwbHlfdGltZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAi4gMKC1RocmVhZFN0YXRlEgwKBHJvb20YASABKAkSDwoHcHJvamVjdBgCIAEoCRIKCgJpZBgDIAEoCRIMCgRyb290GAQgASgJEioKC2ZvcmtlZF9mcm9tGAUgASgLMhUubmF2aS52MS5UaHJlYWRPcmlnaW4SHwoFcXVldWUYBiADKAsyEC5uYXZpLnYxLkluYm91bmQSIQoHc2Vzc2lvbhgHIAEoCzIQLm5hdmkudjEuU2Vzc2lvbhIOCgZzdGF0dXMYCCABKAkSDQoFdHVybnMYCSABKAUSIgoHaGlzdG9yeRgKIAMoCzIRLm5hdmkudjEuRXhjaGFuZ2USKAoKdHJhbnNjcmlwdBgLIAMoCzIULm5hdmkudjEuUm9vbU1lc3NhZ2USDwoHYnJpZWZlZBgMIAEoCBINCgVlcnJvchgNIAEoCRIvCgtsYXN0X2FjdGl2ZRgOIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLQoKaWRsZV9saW1pdBgPIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIUCgxjdXJyZW50X3R1cm4YECABKAkSEgoKcmVjb3ZlcmllcxgRIAEoBRITCgtjcmVkZW50aWFscxgSIAEoCSJZCgpUcmFuc2NyaXB0EiQKBmJlZm9yZRgBIAMoCzIULm5hdmkudjEuUm9vbU1lc3NhZ2USJQoHbWVzc2FnZRgCIAEoCzIULm5hdmkudjEuUm9vbU1lc3NhZ2UizgQKCVJvb21FdmVudBIKCgJpZBgBIAEoCRIMCgRyb29tGAIgASgJEg4KBnRocmVhZBgDIAEoCRIoCgR0aW1lGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCg5tZXNzYWdlX3Bvc3RlZBgKIAEoCzIULm5hdmkudjEuUm9vbU1lc3NhZ2VIABIuCg10aHJlYWRfb3BlbmVkGAsgASgLMhUubmF2aS52MS5UaHJlYWRPcGVuZWRIABIsCgx0dXJuX3N0YXJ0ZWQYDCABKAsyFC5uYXZpLnYxLlR1cm5TdGFydGVkSAASKAoKdHVybl9lbmRlZBgNIAEoCzISLm5hdmkudjEuVHVybkVuZGVkSAASLAoMcm9vbV9jaGFuZ2VkGA4gASgLMhQubmF2aS52MS5Sb29tQ2hhbmdlZEgAEi4KDXR1cm5fcHJvZ3Jlc3MYDyABKAsyFS5uYXZpLnYxLlR1cm5Qcm9ncmVzc0gAEjAKDm1lc3NhZ2VfZWRpdGVkGBAgASgLMhYubmF2aS52MS5NZXNzYWdlRWRpdGVkSAASMgoPbWVzc2FnZV9kZWxldGVkGBEgASgLMhcubmF2aS52MS5NZXNzYWdlRGVsZXRlZEgAEjIKDnJlYWN0aW9uX2FkZGVkGBIgASgLMhgubmF2aS52MS5SZWFjdGlvbkNoYW5nZWRIABI0ChByZWFjdGlvbl9yZW1vdmVkGBMgASgLMhgubmF2aS52MS5SZWFjdGlvbkNoYW5nZWRIAEIHCgVldmVudCJACg9SZWFjdGlvbkNoYW5nZWQSDwoHbWVzc2FnZRgBIAEoCRINCgVlbW9qaRgCIAEoCRINCgVsb2dpbhgDIAEoCSJICgxUaHJlYWRPcGVuZWQSDAoEcm9vdBgBIAEoCRIqCgtmb3JrZWRfZnJvbRgCIAEoCzIVLm5hdmkudjEuVGhyZWFkT3JpZ2luIlMKC1R1cm5TdGFydGVkEgwKBHR1cm4YASABKAkSEAoIbWVzc2FnZXMYAiADKAkSFAoMb25fYmVoYWxmX29mGAMgASgJEg4KBm1vZGVscxgEIAMoCSJMCglUdXJuRW5kZWQSDAoEdHVybhgBIAEoCRITCgtzdG9wX3JlYXNvbhgCIAEoCRINCgVlcnJvchgDIAEoCRINCgVyZXBseRgEIAEoCSJjCgxUdXJuUHJvZ3Jlc3MSDAoEdHVybhgBIAEoCRIMCgR0ZXh0GAIgASgJEhEKCXRydW5jYXRlZBgDIAEoCBIkCgV0b29scxgEIAMoCzIVLm5hdmkudjEuVG9vbFByb2dyZXNzIkcKDFRvb2xQcm9ncmVzcxIKCgJpZBgBIAEoCRINCgV0aXRsZRgCIAEoCRIMCgRraW5kGAMgASgJEg4KBnN0YXR1cxgEIAEoCSJqCg1NZXNzYWdlRWRpdGVkEg8KB21lc3NhZ2UYASABKAkSHAoFcGFydHMYAiADKAsyDS5uYXZpLnYxLlBhcnQSKgoGZWRpdGVkGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIhCg5NZXNzYWdlRGVsZXRlZBIPCgdtZXNzYWdlGAEgASgJIooBCgtSb29tQ2hhbmdlZBIMCgRuYW1lGAEgASgJEicKCHNldHRpbmdzGAIgASgLMhUubmF2aS52MS5Sb29tU2V0dGluZ3MSIAoHbWVtYmVycxgDIAMoCzIPLm5hdmkudjEuTWVtYmVyEiIKCGJpbmRpbmdzGAQgAygLMhAubmF2aS52MS5CaW5kaW5nIqEBChFDcmVhdGVSb29tUmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJEgwKBG5hbWUYAiABKAkSJwoIc2V0dGluZ3MYAyABKAsyFS5uYXZpLnYxLlJvb21TZXR0aW5ncxIgCgdtZW1iZXJzGAQgAygLMg8ubmF2aS52MS5NZW1iZXISIgoIYmluZGluZ3MYBSADKAsyEC5uYXZpLnYxLkJpbmRpbmciNgoSQ3JlYXRlUm9vbVJlc3BvbnNlEiAKBHJvb20YASABKAsyEi5uYXZpLnYxLlJvb21TdGF0ZSIvCg5HZXRSb29tUmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJEgwKBHJvb20YAiABKAkiVAoPR2V0Um9vbVJlc3BvbnNlEiAKBHJvb20YASABKAsyEi5uYXZpLnYxLlJvb21TdGF0ZRIfCgZ1bnJlYWQYAiABKAsyDy5uYXZpLnYxLlVucmVhZCIjChBMaXN0Um9vbXNSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkirgEKEUxpc3RSb29tc1Jlc3BvbnNlEiEKBXJvb21zGAEgAygLMhIubmF2aS52MS5Sb29tU3RhdGUSNgoGdW5yZWFkGAIgAygLMiYubmF2aS52MS5MaXN0Um9vbXNSZXNwb25zZS5VbnJlYWRFbnRyeRo+CgtVbnJlYWRFbnRyeRILCgNrZXkYASABKAkSHgoFdmFsdWUYAiABKAsyDy5uYXZpLnYxLlVucmVhZDoCOAEimgIKEVVwZGF0ZVJvb21SZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSDAoEcm9vbRgCIAEoCRIbCgJieRgDIAEoCzIPLm5hdmkudjEuQXV0aG9yEgwKBG5hbWUYBCABKAkSJwoIc2V0dGluZ3MYBSABKAsyFS5uYXZpLnYxLlJvb21TZXR0aW5ncxInCg51cHNlcnRfbWVtYmVycxgGIAMoCzIPLm5hdmkudjEuTWVtYmVyEhYKDnJlbW92ZV9tZW1iZXJzGAcgAygJEiYKDGFkZF9iaW5kaW5ncxgIIAMoCzIQLm5hdmkudjEuQmluZGluZxIpCg9yZW1vdmVfYmluZGluZ3MYCSADKAsyEC5uYXZpLnYxLkJpbmRpbmciNgoSVXBkYXRlUm9vbVJlc3BvbnNlEiAKBHJvb20YASABKAsyEi5uYXZpLnYxLlJvb21TdGF0ZSLMAQoSUG9zdE1lc3NhZ2VSZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSDAoEcm9vbRgCIAEoCRIOCgZ0aHJlYWQYAyABKAkSEQoJY2xpZW50X2lkGAQgASgJEh8KBmF1dGhvchgFIAEoCzIPLm5hdmkudjEuQXV0aG9yEhwKBXBhcnRzGAYgAygLMg0ubmF2aS52MS5QYXJ0Eg0KBXF1aWV0GAcgASgIEiYKCGV4dGVybmFsGAggASgLMhQubmF2aS52MS5FeHRlcm5hbFJlZiI2ChNQb3N0TWVzc2FnZVJlc3BvbnNlEg4KBnRocmVhZBgBIAEoCRIPCgdtZXNzYWdlGAIgASgJIpMBChJFZGl0TWVzc2FnZVJlcXVlc3QSDwoHcHJvamVjdBgBIAEoCRIMCgRyb29tGAIgASgJEg4KBnRocmVhZBgDIAEoCRIPCgdtZXNzYWdlGAQgASgJEh8KBmF1dGhvchgFIAEoCzIPLm5hdmkudjEuQXV0aG9yEhwKBXBhcnRzGAYgAygLMg0ubmF2aS52MS5QYXJ0IhUKE0VkaXRNZXNzYWdlUmVzcG9uc2UidwoURGVsZXRlTWVzc2FnZVJlcXVlc3QSDwoHcHJvamVjdBgBIAEoCRIMCgRyb29tGAIgASgJEg4KBnRocmVhZBgDIAEoCRIPCgdtZXNzYWdlGAQgASgJEh8KBmF1dGhvchgFIAEoCzIPLm5hdmkudjEuQXV0aG9yIhcKFURlbGV0ZU1lc3NhZ2VSZXNwb25zZSKlAQoRRm9ya1RocmVhZFJlcXVlc3QSDwoHcHJvamVjdBgBIAEoCRIMCgRyb29tGAIgASgJEg4KBnRocmVhZBgDIAEoCRIPCgdtZXNzYWdlGAQgASgJEhEKCWNsaWVudF9pZBgFIAEoCRIfCgZhdXRob3IYBiABKAsyDy5uYXZpLnYxLkF1dGhvchIcCgVwYXJ0cxgHIAMoCzINLm5hdmkudjEuUGFydCI1ChJGb3JrVGhyZWFkUmVzcG9uc2USDgoGdGhyZWFkGAEgASgJEg8KB21lc3NhZ2UYAiABKAkibgoPU3RvcFR1cm5SZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSDAoEcm9vbRgCIAEoCRIOCgZ0aHJlYWQYAyABKAkSGwoCYnkYBCABKAsyDy5uYXZpLnYxLkF1dGhvchIPCgdkaXNjYXJkGAUgASgIIhIKEFN0b3BUdXJuUmVzcG9uc2UiYwoTTGlzdE1lc3NhZ2VzUmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJEgwKBHJvb20YAiABKAkSDgoGdGhyZWFkGAMgASgJEg4KBmJlZm9yZRgEIAEoBBINCgVsaW1pdBgFIAEoBSKBAQoUTGlzdE1lc3NhZ2VzUmVzcG9uc2USJgoIbWVzc2FnZXMYASADKAsyFC5uYXZpLnYxLlJvb21NZXNzYWdlEgwKBG5leHQYAiABKAQSDgoGY3Vyc29yGAMgASgEEiMKB3J1bm5pbmcYBCADKAsyEi5uYXZpLnYxLlJvb21FdmVudCI7CgtGZWVkUmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJEgwKBHJvb20YAiABKAkSDQoFYWZ0ZXIYAyABKAQigwEKDEZlZWRSZXNwb25zZRIjCgVlbnRyeRgBIAEoCzISLm5hdmkudjEuRmVlZEVudHJ5SAASHQoEcGluZxgCIAEoCzINLm5hdmkudjEuUGluZ0gAEiUKCHByZXNlbmNlGAMgASgLMhEubmF2aS52MS5QcmVzZW5jZUgAQggKBnVwZGF0ZSJBCghQcmVzZW5jZRIMCgRyb29tGAEgASgJEicKB21lbWJlcnMYAiADKAsyFi5uYXZpLnYxLlByZXNlbnRNZW1iZXIiagoNUHJlc2VudE1lbWJlchINCgVsb2dpbhgBIAEoCRIqCgZhY3RpdmUYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg4KBnR5cGluZxgDIAEoCBIOCgZ0aHJlYWQYBCABKAkihAEKEkFkZFJlYWN0aW9uUmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJEgwKBHJvb20YAiABKAkSDgoGdGhyZWFkGAMgASgJEg8KB21lc3NhZ2UYBCABKAkSDQoFZW1vamkYBSABKAkSHwoGYXV0aG9yGAYgASgLMg8ubmF2aS52MS5BdXRob3IiFQoTQWRkUmVhY3Rpb25SZXNwb25zZSKHAQoVUmVtb3ZlUmVhY3Rpb25SZXF1ZXN0Eg8KB3Byb2plY3QYASABKAkSDAoEcm9vbRgCIAEoCRIOCgZ0aHJlYWQYAyABKAkSDwoHbWVzc2FnZRgEIAEoCRINCgVlbW9qaRgFIAEoCRIfCgZhdXRob3IYBiABKAsyDy5uYXZpLnYxLkF1dGhvciIYChZSZW1vdmVSZWFjdGlvblJlc3BvbnNlIo0BCg9NYXJrUmVhZFJlcXVlc3QSDwoHcHJvamVjdBgBIAEoCRIMCgRyb29tGAIgASgJEg4KBnRocmVhZBgDIAEoCRIqCgZjdXJzb3IYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEh8KBmF1dGhvchgFIAEoCzIPLm5hdmkudjEuQXV0aG9yIjMKEE1hcmtSZWFkUmVzcG9uc2USHwoGdW5yZWFkGAEgASgLMg8ubmF2aS52MS5VbnJlYWQiPgoNVHlwaW5nUmVxdWVzdBIPCgdwcm9qZWN0GAEgASgJEgwKBHJvb20YAiABKAkSDgoGdGhyZWFkGAMgASgJIhAKDlR5cGluZ1Jlc3BvbnNlIjoKGUxpc3RSb29tQ2FuZGlkYXRlc1JlcXVlc3QSDwoHcHJvamVjdBgBIAEoCRIMCgRyb29tGAIgASgJIkgKGkxpc3RSb29tQ2FuZGlkYXRlc1Jlc3BvbnNlEioKCmNhbmRpZGF0ZXMYASADKAsyFi5uYXZpLnYxLlJvb21DYW5kaWRhdGUiLAoNUm9vbUNhbmRpZGF0ZRINCgVsb2dpbhgBIAEoCRIMCgRuYW1lGAIgASgJIjsKCUZlZWRFbnRyeRILCgNzZXEYASABKAQSIQoFZXZlbnQYAiABKAsyEi5uYXZpLnYxLlJvb21FdmVudCpOCgRSb2xlEhQKEFJPTEVfVU5TUEVDSUZJRUQQABIOCgpST0xFX09XTkVSEAESDwoLUk9MRV9NRU1CRVIQAhIPCgtST0xFX1ZJRVdFUhADKnYKDEFnZW50UmVwbGllcxIdChlBR0VOVF9SRVBMSUVTX1VOU1BFQ0lGSUVEEAASFQoRQUdFTlRfUkVQTElFU19BTEwQARIZChVBR0VOVF9SRVBMSUVTX01FTlRJT04QAhIVChFBR0VOVF9SRVBMSUVTX09GRhADKnAKCkFnZW50U3RhdGUSGwoXQUdFTlRfU1RBVEVfVU5TUEVDSUZJRUQQABIUChBBR0VOVF9TVEFURV9JRExFEAESFwoTQUdFTlRfU1RBVEVfV09SS0lORxACEhYKEkFHRU5UX1NUQVRFX0ZBSUxFRBADKm4KCkF1dGhvcktpbmQSGwoXQVVUSE9SX0tJTkRfVU5TUEVDSUZJRUQQABIVChFBVVRIT1JfS0lORF9IVU1BThABEhUKEUFVVEhPUl9LSU5EX0dVRVNUEAISFQoRQVVUSE9SX0tJTkRfQUdFTlQQAzLxCQoLUm9vbVNlcnZpY2USSwoKQ3JlYXRlUm9vbRIaLm5hdmkudjEuQ3JlYXRlUm9vbVJlcXVlc3QaGy5uYXZpLnYxLkNyZWF0ZVJvb21SZXNwb25zZSIE4OAYAhJFCgdHZXRSb29tEhcubmF2aS52MS5HZXRSb29tUmVxdWVzdBoYLm5hdmkudjEuR2V0Um9vbVJlc3BvbnNlIgeQAgHg4BgBEksKCUxpc3RSb29tcxIZLm5hdmkudjEuTGlzdFJvb21zUmVxdWVzdBoaLm5hdmkudjEuTGlzdFJvb21zUmVzcG9uc2UiB5ACAeDgGAESSwoKVXBkYXRlUm9vbRIaLm5hdmkudjEuVXBkYXRlUm9vbVJlcXVlc3QaGy5uYXZpLnYxLlVwZGF0ZVJvb21SZXNwb25zZSIE4OAYAhJOCgtQb3N0TWVzc2FnZRIbLm5hdmkudjEuUG9zdE1lc3NhZ2VSZXF1ZXN0GhwubmF2aS52MS5Qb3N0TWVzc2FnZVJlc3BvbnNlIgTg4BgCEk4KC0VkaXRNZXNzYWdlEhsubmF2aS52MS5FZGl0TWVzc2FnZVJlcXVlc3QaHC5uYXZpLnYxLkVkaXRNZXNzYWdlUmVzcG9uc2UiBODgGAISVAoNRGVsZXRlTWVzc2FnZRIdLm5hdmkudjEuRGVsZXRlTWVzc2FnZVJlcXVlc3QaHi5uYXZpLnYxLkRlbGV0ZU1lc3NhZ2VSZXNwb25zZSIE4OAYAhJLCgpGb3JrVGhyZWFkEhoubmF2aS52MS5Gb3JrVGhyZWFkUmVxdWVzdBobLm5hdmkudjEuRm9ya1RocmVhZFJlc3BvbnNlIgTg4BgCEkUKCFN0b3BUdXJuEhgubmF2aS52MS5TdG9wVHVyblJlcXVlc3QaGS5uYXZpLnYxLlN0b3BUdXJuUmVzcG9uc2UiBODgGAISVAoMTGlzdE1lc3NhZ2VzEhwubmF2aS52MS5MaXN0TWVzc2FnZXNSZXF1ZXN0Gh0ubmF2aS52MS5MaXN0TWVzc2FnZXNSZXNwb25zZSIHkAIB4OAYARI7CgRGZWVkEhQubmF2aS52MS5GZWVkUmVxdWVzdBoVLm5hdmkudjEuRmVlZFJlc3BvbnNlIgTg4BgBMAESTgoLQWRkUmVhY3Rpb24SGy5uYXZpLnYxLkFkZFJlYWN0aW9uUmVxdWVzdBocLm5hdmkudjEuQWRkUmVhY3Rpb25SZXNwb25zZSIE4OAYAhJXCg5SZW1vdmVSZWFjdGlvbhIeLm5hdmkudjEuUmVtb3ZlUmVhY3Rpb25SZXF1ZXN0Gh8ubmF2aS52MS5SZW1vdmVSZWFjdGlvblJlc3BvbnNlIgTg4BgCEkUKCE1hcmtSZWFkEhgubmF2aS52MS5NYXJrUmVhZFJlcXVlc3QaGS5uYXZpLnYxLk1hcmtSZWFkUmVzcG9uc2UiBODgGAESPwoGVHlwaW5nEhYubmF2aS52MS5UeXBpbmdSZXF1ZXN0GhcubmF2aS52MS5UeXBpbmdSZXNwb25zZSIE4OAYAhJmChJMaXN0Um9vbUNhbmRpZGF0ZXMSIi5uYXZpLnYxLkxpc3RSb29tQ2FuZGlkYXRlc1JlcXVlc3QaIy5uYXZpLnYxLkxpc3RSb29tQ2FuZGlkYXRlc1Jlc3BvbnNlIgeQAgHg4BgBQkRaQmdpdGh1Yi5jb20vZ2Z4LWxhYnMvcHJvdG9jb2w3L3BrZy90cmFuc3BvcnQvbmF2aWFwaS9uYXZpL3YxO25hdml2MWIGcHJvdG8z", [file_google_protobuf_duration, file_google_protobuf_timestamp, file_navi_v1_chat, file_navi_v1_common]);
 
 /**
  * Member is one person in a room and how the agent acts for them. A
@@ -133,6 +133,21 @@ export type RoomSettings = Message<"navi.v1.RoomSettings"> & {
    * @generated from field: bool allow_guests = 4;
    */
   allowGuests: boolean;
+
+  /**
+   * agent_replies says when the agent answers. Unset is ALL.
+   *
+   * @generated from field: navi.v1.AgentReplies agent_replies = 5;
+   */
+  agentReplies: AgentReplies;
+
+  /**
+   * agent_handle is a name besides "agent" that a message uses to mention the
+   * agent: a Mention part with that login, or @name in its markdown.
+   *
+   * @generated from field: string agent_handle = 6;
+   */
+  agentHandle: string;
 };
 
 /**
@@ -410,6 +425,15 @@ export type RoomMessage = Message<"navi.v1.RoomMessage"> & {
    * @generated from field: google.protobuf.Timestamp edited = 9;
    */
   edited?: Timestamp | undefined;
+
+  /**
+   * reactions are the emoji that members put on the message, in the order of
+   * their first use. The log has them as events, and a read of messages folds
+   * them in: a message of a post event has none.
+   *
+   * @generated from field: repeated navi.v1.Reaction reactions = 10;
+   */
+  reactions: Reaction[];
 };
 
 /**
@@ -418,6 +442,34 @@ export type RoomMessage = Message<"navi.v1.RoomMessage"> & {
  */
 export const RoomMessageSchema: GenMessage<RoomMessage> = /*@__PURE__*/
   messageDesc(file_navi_v1_room, 9);
+
+/**
+ * Reaction is one emoji on a message and the members who put it there.
+ *
+ * @generated from message navi.v1.Reaction
+ */
+export type Reaction = Message<"navi.v1.Reaction"> & {
+  /**
+   * emoji is a shortcode without colons: "thumbsup".
+   *
+   * @generated from field: string emoji = 1;
+   */
+  emoji: string;
+
+  /**
+   * logins are the members who reacted, in the order they did.
+   *
+   * @generated from field: repeated string logins = 2;
+   */
+  logins: string[];
+};
+
+/**
+ * Describes the message navi.v1.Reaction.
+ * Use `create(ReactionSchema)` to create a new message.
+ */
+export const ReactionSchema: GenMessage<Reaction> = /*@__PURE__*/
+  messageDesc(file_navi_v1_room, 10);
 
 /**
  * ThreadOrigin says which message a thread was forked from.
@@ -441,7 +493,7 @@ export type ThreadOrigin = Message<"navi.v1.ThreadOrigin"> & {
  * Use `create(ThreadOriginSchema)` to create a new message.
  */
 export const ThreadOriginSchema: GenMessage<ThreadOrigin> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 10);
+  messageDesc(file_navi_v1_room, 11);
 
 /**
  * ThreadRef is the room's index entry for one thread.
@@ -494,6 +546,55 @@ export type ThreadRef = Message<"navi.v1.ThreadRef"> & {
    * @generated from field: repeated navi.v1.ExternalRef external = 7;
    */
   external: ExternalRef[];
+
+  /**
+   * reply_count is how many messages the thread has besides the root, the
+   * agent's replies included.
+   *
+   * @generated from field: int32 reply_count = 8;
+   */
+  replyCount: number;
+
+  /**
+   * participants are the logins of the members who posted in the thread, the
+   * one who posted last first, at most 8. The agent is not one.
+   *
+   * @generated from field: repeated string participants = 9;
+   */
+  participants: string[];
+
+  /**
+   * last_reply_at is when the last reply was posted. Unset when there is none.
+   *
+   * @generated from field: google.protobuf.Timestamp last_reply_at = 10;
+   */
+  lastReplyAt?: Timestamp | undefined;
+
+  /**
+   * agent_state is what the thread's agent is doing.
+   *
+   * @generated from field: navi.v1.AgentState agent_state = 11;
+   */
+  agentState: AgentState;
+
+  /**
+   * agent_joined says that the agent was brought into the thread: it
+   * answered, or a message mentioned it. A thread the agent has not joined
+   * stays silent until a message mentions it, in a room that answers on
+   * mention.
+   *
+   * @generated from field: bool agent_joined = 12;
+   */
+  agentJoined: boolean;
+
+  /**
+   * activity holds the times of the thread's latest messages, as unix
+   * nanoseconds, oldest first, at most 100. The room counts what a member has
+   * not read from them. A reader of the room through GetRoom does not get it.
+   *
+   * @generated from field: repeated int64 activity = 13;
+   */
+  activity: bigint[];
 };
 
 /**
@@ -501,7 +602,7 @@ export type ThreadRef = Message<"navi.v1.ThreadRef"> & {
  * Use `create(ThreadRefSchema)` to create a new message.
  */
 export const ThreadRefSchema: GenMessage<ThreadRef> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 11);
+  messageDesc(file_navi_v1_room, 12);
 
 /**
  * Receipt is the first result of a post or a fork, which a retry with the
@@ -531,7 +632,7 @@ export type Receipt = Message<"navi.v1.Receipt"> & {
  * Use `create(ReceiptSchema)` to create a new message.
  */
 export const ReceiptSchema: GenMessage<Receipt> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 12);
+  messageDesc(file_navi_v1_room, 13);
 
 /**
  * RoomState is what the room workflow keeps and what QueryRoom returns. It
@@ -587,6 +688,14 @@ export type RoomState = Message<"navi.v1.RoomState"> & {
    * @generated from field: google.protobuf.Timestamp created = 9;
    */
   created?: Timestamp | undefined;
+
+  /**
+   * reads are what each member has read. A reader of the room through GetRoom
+   * gets its own as unread counts, and not this.
+   *
+   * @generated from field: repeated navi.v1.MemberRead reads = 10;
+   */
+  reads: MemberRead[];
 };
 
 /**
@@ -594,7 +703,109 @@ export type RoomState = Message<"navi.v1.RoomState"> & {
  * Use `create(RoomStateSchema)` to create a new message.
  */
 export const RoomStateSchema: GenMessage<RoomState> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 13);
+  messageDesc(file_navi_v1_room, 14);
+
+/**
+ * MemberRead is how far one member has read the room.
+ *
+ * @generated from message navi.v1.MemberRead
+ */
+export type MemberRead = Message<"navi.v1.MemberRead"> & {
+  /**
+   * @generated from field: string login = 1;
+   */
+  login: string;
+
+  /**
+   * since is when the room first counted for the member: a message before it
+   * is not unread, however far they have read.
+   *
+   * @generated from field: google.protobuf.Timestamp since = 2;
+   */
+  since?: Timestamp | undefined;
+
+  /**
+   * timeline is the creation time of the newest thread that the member has
+   * seen in the room's timeline. Unset is since.
+   *
+   * @generated from field: google.protobuf.Timestamp timeline = 3;
+   */
+  timeline?: Timestamp | undefined;
+
+  /**
+   * @generated from field: repeated navi.v1.ThreadRead threads = 4;
+   */
+  threads: ThreadRead[];
+};
+
+/**
+ * Describes the message navi.v1.MemberRead.
+ * Use `create(MemberReadSchema)` to create a new message.
+ */
+export const MemberReadSchema: GenMessage<MemberRead> = /*@__PURE__*/
+  messageDesc(file_navi_v1_room, 15);
+
+/**
+ * ThreadRead is how far a member has read one thread: the time of the newest
+ * message they have seen.
+ *
+ * @generated from message navi.v1.ThreadRead
+ */
+export type ThreadRead = Message<"navi.v1.ThreadRead"> & {
+  /**
+   * @generated from field: string thread = 1;
+   */
+  thread: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp read = 2;
+   */
+  read?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message navi.v1.ThreadRead.
+ * Use `create(ThreadReadSchema)` to create a new message.
+ */
+export const ThreadReadSchema: GenMessage<ThreadRead> = /*@__PURE__*/
+  messageDesc(file_navi_v1_room, 16);
+
+/**
+ * Unread is what a member has not read in a room.
+ *
+ * @generated from message navi.v1.Unread
+ */
+export type Unread = Message<"navi.v1.Unread"> & {
+  /**
+   * timeline is the number of threads opened in the room since the member
+   * last marked the timeline read.
+   *
+   * @generated from field: int32 timeline = 1;
+   */
+  timeline: number;
+
+  /**
+   * threads are the number of unread messages of each thread that has any,
+   * up to 100.
+   *
+   * @generated from field: map<string, int32> threads = 2;
+   */
+  threads: { [key: string]: number };
+
+  /**
+   * total is the timeline's and the threads' counts together.
+   *
+   * @generated from field: int32 total = 3;
+   */
+  total: number;
+};
+
+/**
+ * Describes the message navi.v1.Unread.
+ * Use `create(UnreadSchema)` to create a new message.
+ */
+export const UnreadSchema: GenMessage<Unread> = /*@__PURE__*/
+  messageDesc(file_navi_v1_room, 17);
 
 /**
  * Inbound is a message as the room hands it to a thread, with the identity
@@ -635,6 +846,16 @@ export type Inbound = Message<"navi.v1.Inbound"> & {
    * @generated from field: string on_behalf_of = 5;
    */
   onBehalfOf: string;
+
+  /**
+   * hold says that the message does not wake the agent, though it is not
+   * quiet: it came to a thread that the agent has not joined, or mentions
+   * only other people. It waits in the queue as context for the next turn,
+   * like a quiet message.
+   *
+   * @generated from field: bool hold = 6;
+   */
+  hold: boolean;
 };
 
 /**
@@ -642,7 +863,44 @@ export type Inbound = Message<"navi.v1.Inbound"> & {
  * Use `create(InboundSchema)` to create a new message.
  */
 export const InboundSchema: GenMessage<Inbound> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 14);
+  messageDesc(file_navi_v1_room, 18);
+
+/**
+ * ThreadActivity is what a thread tells its room when a turn starts or ends,
+ * so that the room's index keeps the thread's agent state and replies.
+ *
+ * @generated from message navi.v1.ThreadActivity
+ */
+export type ThreadActivity = Message<"navi.v1.ThreadActivity"> & {
+  /**
+   * @generated from field: string thread = 1;
+   */
+  thread: string;
+
+  /**
+   * @generated from field: navi.v1.AgentState state = 2;
+   */
+  state: AgentState;
+
+  /**
+   * reply is the ID of the agent's message when the turn ended with one.
+   *
+   * @generated from field: string reply = 3;
+   */
+  reply: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp reply_time = 4;
+   */
+  replyTime?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message navi.v1.ThreadActivity.
+ * Use `create(ThreadActivitySchema)` to create a new message.
+ */
+export const ThreadActivitySchema: GenMessage<ThreadActivity> = /*@__PURE__*/
+  messageDesc(file_navi_v1_room, 19);
 
 /**
  * ThreadState is what a thread workflow keeps and what QueryThread returns.
@@ -766,7 +1024,7 @@ export type ThreadState = Message<"navi.v1.ThreadState"> & {
  * Use `create(ThreadStateSchema)` to create a new message.
  */
 export const ThreadStateSchema: GenMessage<ThreadState> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 15);
+  messageDesc(file_navi_v1_room, 20);
 
 /**
  * Transcript is the messages of a thread up to one message, which a fork is
@@ -796,7 +1054,7 @@ export type Transcript = Message<"navi.v1.Transcript"> & {
  * Use `create(TranscriptSchema)` to create a new message.
  */
 export const TranscriptSchema: GenMessage<Transcript> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 16);
+  messageDesc(file_navi_v1_room, 21);
 
 /**
  * RoomEvent is one change of a room, as it is in the stream. Its id is the
@@ -886,6 +1144,21 @@ export type RoomEvent = Message<"navi.v1.RoomEvent"> & {
      */
     value: MessageDeleted;
     case: "messageDeleted";
+  } | {
+    /**
+     * reaction_added and reaction_removed change the reactions of a message.
+     * The event's thread names the message's thread.
+     *
+     * @generated from field: navi.v1.ReactionChanged reaction_added = 18;
+     */
+    value: ReactionChanged;
+    case: "reactionAdded";
+  } | {
+    /**
+     * @generated from field: navi.v1.ReactionChanged reaction_removed = 19;
+     */
+    value: ReactionChanged;
+    case: "reactionRemoved";
   } | { case: undefined; value?: undefined };
 };
 
@@ -894,7 +1167,36 @@ export type RoomEvent = Message<"navi.v1.RoomEvent"> & {
  * Use `create(RoomEventSchema)` to create a new message.
  */
 export const RoomEventSchema: GenMessage<RoomEvent> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 17);
+  messageDesc(file_navi_v1_room, 22);
+
+/**
+ * ReactionChanged is a member's reaction put on a message or taken off.
+ *
+ * @generated from message navi.v1.ReactionChanged
+ */
+export type ReactionChanged = Message<"navi.v1.ReactionChanged"> & {
+  /**
+   * @generated from field: string message = 1;
+   */
+  message: string;
+
+  /**
+   * @generated from field: string emoji = 2;
+   */
+  emoji: string;
+
+  /**
+   * @generated from field: string login = 3;
+   */
+  login: string;
+};
+
+/**
+ * Describes the message navi.v1.ReactionChanged.
+ * Use `create(ReactionChangedSchema)` to create a new message.
+ */
+export const ReactionChangedSchema: GenMessage<ReactionChanged> = /*@__PURE__*/
+  messageDesc(file_navi_v1_room, 23);
 
 /**
  * @generated from message navi.v1.ThreadOpened
@@ -916,7 +1218,7 @@ export type ThreadOpened = Message<"navi.v1.ThreadOpened"> & {
  * Use `create(ThreadOpenedSchema)` to create a new message.
  */
 export const ThreadOpenedSchema: GenMessage<ThreadOpened> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 18);
+  messageDesc(file_navi_v1_room, 24);
 
 /**
  * @generated from message navi.v1.TurnStarted
@@ -954,7 +1256,7 @@ export type TurnStarted = Message<"navi.v1.TurnStarted"> & {
  * Use `create(TurnStartedSchema)` to create a new message.
  */
 export const TurnStartedSchema: GenMessage<TurnStarted> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 19);
+  messageDesc(file_navi_v1_room, 25);
 
 /**
  * @generated from message navi.v1.TurnEnded
@@ -991,7 +1293,7 @@ export type TurnEnded = Message<"navi.v1.TurnEnded"> & {
  * Use `create(TurnEndedSchema)` to create a new message.
  */
 export const TurnEndedSchema: GenMessage<TurnEnded> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 20);
+  messageDesc(file_navi_v1_room, 26);
 
 /**
  * TurnProgress is the reply of a running turn as far as it is written, sent
@@ -1032,7 +1334,7 @@ export type TurnProgress = Message<"navi.v1.TurnProgress"> & {
  * Use `create(TurnProgressSchema)` to create a new message.
  */
 export const TurnProgressSchema: GenMessage<TurnProgress> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 21);
+  messageDesc(file_navi_v1_room, 27);
 
 /**
  * ToolProgress is a tool call of a running turn. It holds what a person
@@ -1069,7 +1371,7 @@ export type ToolProgress = Message<"navi.v1.ToolProgress"> & {
  * Use `create(ToolProgressSchema)` to create a new message.
  */
 export const ToolProgressSchema: GenMessage<ToolProgress> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 22);
+  messageDesc(file_navi_v1_room, 28);
 
 /**
  * MessageEdited replaces the parts of a message. The event's thread names the
@@ -1099,7 +1401,7 @@ export type MessageEdited = Message<"navi.v1.MessageEdited"> & {
  * Use `create(MessageEditedSchema)` to create a new message.
  */
 export const MessageEditedSchema: GenMessage<MessageEdited> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 23);
+  messageDesc(file_navi_v1_room, 29);
 
 /**
  * MessageDeleted removes a message.
@@ -1118,7 +1420,7 @@ export type MessageDeleted = Message<"navi.v1.MessageDeleted"> & {
  * Use `create(MessageDeletedSchema)` to create a new message.
  */
 export const MessageDeletedSchema: GenMessage<MessageDeleted> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 24);
+  messageDesc(file_navi_v1_room, 30);
 
 /**
  * @generated from message navi.v1.RoomChanged
@@ -1150,7 +1452,7 @@ export type RoomChanged = Message<"navi.v1.RoomChanged"> & {
  * Use `create(RoomChangedSchema)` to create a new message.
  */
 export const RoomChangedSchema: GenMessage<RoomChanged> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 25);
+  messageDesc(file_navi_v1_room, 31);
 
 /**
  * @generated from message navi.v1.CreateRoomRequest
@@ -1187,7 +1489,7 @@ export type CreateRoomRequest = Message<"navi.v1.CreateRoomRequest"> & {
  * Use `create(CreateRoomRequestSchema)` to create a new message.
  */
 export const CreateRoomRequestSchema: GenMessage<CreateRoomRequest> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 26);
+  messageDesc(file_navi_v1_room, 32);
 
 /**
  * @generated from message navi.v1.CreateRoomResponse
@@ -1204,7 +1506,7 @@ export type CreateRoomResponse = Message<"navi.v1.CreateRoomResponse"> & {
  * Use `create(CreateRoomResponseSchema)` to create a new message.
  */
 export const CreateRoomResponseSchema: GenMessage<CreateRoomResponse> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 27);
+  messageDesc(file_navi_v1_room, 33);
 
 /**
  * @generated from message navi.v1.GetRoomRequest
@@ -1226,16 +1528,26 @@ export type GetRoomRequest = Message<"navi.v1.GetRoomRequest"> & {
  * Use `create(GetRoomRequestSchema)` to create a new message.
  */
 export const GetRoomRequestSchema: GenMessage<GetRoomRequest> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 28);
+  messageDesc(file_navi_v1_room, 34);
 
 /**
  * @generated from message navi.v1.GetRoomResponse
  */
 export type GetRoomResponse = Message<"navi.v1.GetRoomResponse"> & {
   /**
+   * room has no read state of other members, and none of the thread
+   * activity that unread counts are made of.
+   *
    * @generated from field: navi.v1.RoomState room = 1;
    */
   room?: RoomState | undefined;
+
+  /**
+   * unread is what the caller has not read.
+   *
+   * @generated from field: navi.v1.Unread unread = 2;
+   */
+  unread?: Unread | undefined;
 };
 
 /**
@@ -1243,7 +1555,7 @@ export type GetRoomResponse = Message<"navi.v1.GetRoomResponse"> & {
  * Use `create(GetRoomResponseSchema)` to create a new message.
  */
 export const GetRoomResponseSchema: GenMessage<GetRoomResponse> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 29);
+  messageDesc(file_navi_v1_room, 35);
 
 /**
  * @generated from message navi.v1.ListRoomsRequest
@@ -1260,7 +1572,7 @@ export type ListRoomsRequest = Message<"navi.v1.ListRoomsRequest"> & {
  * Use `create(ListRoomsRequestSchema)` to create a new message.
  */
 export const ListRoomsRequestSchema: GenMessage<ListRoomsRequest> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 30);
+  messageDesc(file_navi_v1_room, 36);
 
 /**
  * @generated from message navi.v1.ListRoomsResponse
@@ -1270,6 +1582,13 @@ export type ListRoomsResponse = Message<"navi.v1.ListRoomsResponse"> & {
    * @generated from field: repeated navi.v1.RoomState rooms = 1;
    */
   rooms: RoomState[];
+
+  /**
+   * unread is what the caller has not read in each room, by room ID.
+   *
+   * @generated from field: map<string, navi.v1.Unread> unread = 2;
+   */
+  unread: { [key: string]: Unread };
 };
 
 /**
@@ -1277,7 +1596,7 @@ export type ListRoomsResponse = Message<"navi.v1.ListRoomsResponse"> & {
  * Use `create(ListRoomsResponseSchema)` to create a new message.
  */
 export const ListRoomsResponseSchema: GenMessage<ListRoomsResponse> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 31);
+  messageDesc(file_navi_v1_room, 37);
 
 /**
  * @generated from message navi.v1.UpdateRoomRequest
@@ -1344,7 +1663,7 @@ export type UpdateRoomRequest = Message<"navi.v1.UpdateRoomRequest"> & {
  * Use `create(UpdateRoomRequestSchema)` to create a new message.
  */
 export const UpdateRoomRequestSchema: GenMessage<UpdateRoomRequest> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 32);
+  messageDesc(file_navi_v1_room, 38);
 
 /**
  * @generated from message navi.v1.UpdateRoomResponse
@@ -1361,7 +1680,7 @@ export type UpdateRoomResponse = Message<"navi.v1.UpdateRoomResponse"> & {
  * Use `create(UpdateRoomResponseSchema)` to create a new message.
  */
 export const UpdateRoomResponseSchema: GenMessage<UpdateRoomResponse> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 33);
+  messageDesc(file_navi_v1_room, 39);
 
 /**
  * @generated from message navi.v1.PostMessageRequest
@@ -1422,7 +1741,7 @@ export type PostMessageRequest = Message<"navi.v1.PostMessageRequest"> & {
  * Use `create(PostMessageRequestSchema)` to create a new message.
  */
 export const PostMessageRequestSchema: GenMessage<PostMessageRequest> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 34);
+  messageDesc(file_navi_v1_room, 40);
 
 /**
  * @generated from message navi.v1.PostMessageResponse
@@ -1444,7 +1763,7 @@ export type PostMessageResponse = Message<"navi.v1.PostMessageResponse"> & {
  * Use `create(PostMessageResponseSchema)` to create a new message.
  */
 export const PostMessageResponseSchema: GenMessage<PostMessageResponse> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 35);
+  messageDesc(file_navi_v1_room, 41);
 
 /**
  * @generated from message navi.v1.EditMessageRequest
@@ -1486,7 +1805,7 @@ export type EditMessageRequest = Message<"navi.v1.EditMessageRequest"> & {
  * Use `create(EditMessageRequestSchema)` to create a new message.
  */
 export const EditMessageRequestSchema: GenMessage<EditMessageRequest> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 36);
+  messageDesc(file_navi_v1_room, 42);
 
 /**
  * @generated from message navi.v1.EditMessageResponse
@@ -1499,7 +1818,7 @@ export type EditMessageResponse = Message<"navi.v1.EditMessageResponse"> & {
  * Use `create(EditMessageResponseSchema)` to create a new message.
  */
 export const EditMessageResponseSchema: GenMessage<EditMessageResponse> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 37);
+  messageDesc(file_navi_v1_room, 43);
 
 /**
  * @generated from message navi.v1.DeleteMessageRequest
@@ -1536,7 +1855,7 @@ export type DeleteMessageRequest = Message<"navi.v1.DeleteMessageRequest"> & {
  * Use `create(DeleteMessageRequestSchema)` to create a new message.
  */
 export const DeleteMessageRequestSchema: GenMessage<DeleteMessageRequest> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 38);
+  messageDesc(file_navi_v1_room, 44);
 
 /**
  * @generated from message navi.v1.DeleteMessageResponse
@@ -1549,7 +1868,7 @@ export type DeleteMessageResponse = Message<"navi.v1.DeleteMessageResponse"> & {
  * Use `create(DeleteMessageResponseSchema)` to create a new message.
  */
 export const DeleteMessageResponseSchema: GenMessage<DeleteMessageResponse> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 39);
+  messageDesc(file_navi_v1_room, 45);
 
 /**
  * @generated from message navi.v1.ForkThreadRequest
@@ -1602,7 +1921,7 @@ export type ForkThreadRequest = Message<"navi.v1.ForkThreadRequest"> & {
  * Use `create(ForkThreadRequestSchema)` to create a new message.
  */
 export const ForkThreadRequestSchema: GenMessage<ForkThreadRequest> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 40);
+  messageDesc(file_navi_v1_room, 46);
 
 /**
  * @generated from message navi.v1.ForkThreadResponse
@@ -1626,7 +1945,7 @@ export type ForkThreadResponse = Message<"navi.v1.ForkThreadResponse"> & {
  * Use `create(ForkThreadResponseSchema)` to create a new message.
  */
 export const ForkThreadResponseSchema: GenMessage<ForkThreadResponse> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 41);
+  messageDesc(file_navi_v1_room, 47);
 
 /**
  * @generated from message navi.v1.StopTurnRequest
@@ -1665,7 +1984,7 @@ export type StopTurnRequest = Message<"navi.v1.StopTurnRequest"> & {
  * Use `create(StopTurnRequestSchema)` to create a new message.
  */
 export const StopTurnRequestSchema: GenMessage<StopTurnRequest> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 42);
+  messageDesc(file_navi_v1_room, 48);
 
 /**
  * @generated from message navi.v1.StopTurnResponse
@@ -1678,7 +1997,7 @@ export type StopTurnResponse = Message<"navi.v1.StopTurnResponse"> & {
  * Use `create(StopTurnResponseSchema)` to create a new message.
  */
 export const StopTurnResponseSchema: GenMessage<StopTurnResponse> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 43);
+  messageDesc(file_navi_v1_room, 49);
 
 /**
  * @generated from message navi.v1.ListMessagesRequest
@@ -1717,7 +2036,7 @@ export type ListMessagesRequest = Message<"navi.v1.ListMessagesRequest"> & {
  * Use `create(ListMessagesRequestSchema)` to create a new message.
  */
 export const ListMessagesRequestSchema: GenMessage<ListMessagesRequest> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 44);
+  messageDesc(file_navi_v1_room, 50);
 
 /**
  * @generated from message navi.v1.ListMessagesResponse
@@ -1758,7 +2077,7 @@ export type ListMessagesResponse = Message<"navi.v1.ListMessagesResponse"> & {
  * Use `create(ListMessagesResponseSchema)` to create a new message.
  */
 export const ListMessagesResponseSchema: GenMessage<ListMessagesResponse> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 45);
+  messageDesc(file_navi_v1_room, 51);
 
 /**
  * @generated from message navi.v1.FeedRequest
@@ -1789,7 +2108,7 @@ export type FeedRequest = Message<"navi.v1.FeedRequest"> & {
  * Use `create(FeedRequestSchema)` to create a new message.
  */
 export const FeedRequestSchema: GenMessage<FeedRequest> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 46);
+  messageDesc(file_navi_v1_room, 52);
 
 /**
  * @generated from message navi.v1.FeedResponse
@@ -1812,6 +2131,15 @@ export type FeedResponse = Message<"navi.v1.FeedResponse"> & {
      */
     value: Ping;
     case: "ping";
+  } | {
+    /**
+     * presence is who is active in a room now. It is sent when it changes,
+     * and is not in the log.
+     *
+     * @generated from field: navi.v1.Presence presence = 3;
+     */
+    value: Presence;
+    case: "presence";
   } | { case: undefined; value?: undefined };
 };
 
@@ -1820,7 +2148,358 @@ export type FeedResponse = Message<"navi.v1.FeedResponse"> & {
  * Use `create(FeedResponseSchema)` to create a new message.
  */
 export const FeedResponseSchema: GenMessage<FeedResponse> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 47);
+  messageDesc(file_navi_v1_room, 53);
+
+/**
+ * Presence is the members of a room who were active lately: they posted or
+ * typed. It holds no history.
+ *
+ * @generated from message navi.v1.Presence
+ */
+export type Presence = Message<"navi.v1.Presence"> & {
+  /**
+   * @generated from field: string room = 1;
+   */
+  room: string;
+
+  /**
+   * members are the active ones, the most recent first.
+   *
+   * @generated from field: repeated navi.v1.PresentMember members = 2;
+   */
+  members: PresentMember[];
+};
+
+/**
+ * Describes the message navi.v1.Presence.
+ * Use `create(PresenceSchema)` to create a new message.
+ */
+export const PresenceSchema: GenMessage<Presence> = /*@__PURE__*/
+  messageDesc(file_navi_v1_room, 54);
+
+/**
+ * @generated from message navi.v1.PresentMember
+ */
+export type PresentMember = Message<"navi.v1.PresentMember"> & {
+  /**
+   * @generated from field: string login = 1;
+   */
+  login: string;
+
+  /**
+   * active is when the member last posted or typed.
+   *
+   * @generated from field: google.protobuf.Timestamp active = 2;
+   */
+  active?: Timestamp | undefined;
+
+  /**
+   * typing says that the member is typing now.
+   *
+   * @generated from field: bool typing = 3;
+   */
+  typing: boolean;
+
+  /**
+   * thread is where the member is typing, empty for the room's timeline.
+   *
+   * @generated from field: string thread = 4;
+   */
+  thread: string;
+};
+
+/**
+ * Describes the message navi.v1.PresentMember.
+ * Use `create(PresentMemberSchema)` to create a new message.
+ */
+export const PresentMemberSchema: GenMessage<PresentMember> = /*@__PURE__*/
+  messageDesc(file_navi_v1_room, 55);
+
+/**
+ * @generated from message navi.v1.AddReactionRequest
+ */
+export type AddReactionRequest = Message<"navi.v1.AddReactionRequest"> & {
+  /**
+   * @generated from field: string project = 1;
+   */
+  project: string;
+
+  /**
+   * @generated from field: string room = 2;
+   */
+  room: string;
+
+  /**
+   * @generated from field: string thread = 3;
+   */
+  thread: string;
+
+  /**
+   * @generated from field: string message = 4;
+   */
+  message: string;
+
+  /**
+   * emoji is a shortcode, with or without colons: "thumbsup".
+   *
+   * @generated from field: string emoji = 5;
+   */
+  emoji: string;
+
+  /**
+   * author is set by navi to the caller, or by a gateway.
+   *
+   * @generated from field: navi.v1.Author author = 6;
+   */
+  author?: Author | undefined;
+};
+
+/**
+ * Describes the message navi.v1.AddReactionRequest.
+ * Use `create(AddReactionRequestSchema)` to create a new message.
+ */
+export const AddReactionRequestSchema: GenMessage<AddReactionRequest> = /*@__PURE__*/
+  messageDesc(file_navi_v1_room, 56);
+
+/**
+ * @generated from message navi.v1.AddReactionResponse
+ */
+export type AddReactionResponse = Message<"navi.v1.AddReactionResponse"> & {
+};
+
+/**
+ * Describes the message navi.v1.AddReactionResponse.
+ * Use `create(AddReactionResponseSchema)` to create a new message.
+ */
+export const AddReactionResponseSchema: GenMessage<AddReactionResponse> = /*@__PURE__*/
+  messageDesc(file_navi_v1_room, 57);
+
+/**
+ * @generated from message navi.v1.RemoveReactionRequest
+ */
+export type RemoveReactionRequest = Message<"navi.v1.RemoveReactionRequest"> & {
+  /**
+   * @generated from field: string project = 1;
+   */
+  project: string;
+
+  /**
+   * @generated from field: string room = 2;
+   */
+  room: string;
+
+  /**
+   * @generated from field: string thread = 3;
+   */
+  thread: string;
+
+  /**
+   * @generated from field: string message = 4;
+   */
+  message: string;
+
+  /**
+   * @generated from field: string emoji = 5;
+   */
+  emoji: string;
+
+  /**
+   * @generated from field: navi.v1.Author author = 6;
+   */
+  author?: Author | undefined;
+};
+
+/**
+ * Describes the message navi.v1.RemoveReactionRequest.
+ * Use `create(RemoveReactionRequestSchema)` to create a new message.
+ */
+export const RemoveReactionRequestSchema: GenMessage<RemoveReactionRequest> = /*@__PURE__*/
+  messageDesc(file_navi_v1_room, 58);
+
+/**
+ * @generated from message navi.v1.RemoveReactionResponse
+ */
+export type RemoveReactionResponse = Message<"navi.v1.RemoveReactionResponse"> & {
+};
+
+/**
+ * Describes the message navi.v1.RemoveReactionResponse.
+ * Use `create(RemoveReactionResponseSchema)` to create a new message.
+ */
+export const RemoveReactionResponseSchema: GenMessage<RemoveReactionResponse> = /*@__PURE__*/
+  messageDesc(file_navi_v1_room, 59);
+
+/**
+ * @generated from message navi.v1.MarkReadRequest
+ */
+export type MarkReadRequest = Message<"navi.v1.MarkReadRequest"> & {
+  /**
+   * @generated from field: string project = 1;
+   */
+  project: string;
+
+  /**
+   * @generated from field: string room = 2;
+   */
+  room: string;
+
+  /**
+   * thread is empty for the room's timeline.
+   *
+   * @generated from field: string thread = 3;
+   */
+  thread: string;
+
+  /**
+   * cursor is the time of the newest message the caller has seen in the
+   * thread, or the created time of the newest thread they have seen in the
+   * timeline. A cursor behind the one the room has changes nothing.
+   *
+   * @generated from field: google.protobuf.Timestamp cursor = 4;
+   */
+  cursor?: Timestamp | undefined;
+
+  /**
+   * author is set by navi to the caller.
+   *
+   * @generated from field: navi.v1.Author author = 5;
+   */
+  author?: Author | undefined;
+};
+
+/**
+ * Describes the message navi.v1.MarkReadRequest.
+ * Use `create(MarkReadRequestSchema)` to create a new message.
+ */
+export const MarkReadRequestSchema: GenMessage<MarkReadRequest> = /*@__PURE__*/
+  messageDesc(file_navi_v1_room, 60);
+
+/**
+ * @generated from message navi.v1.MarkReadResponse
+ */
+export type MarkReadResponse = Message<"navi.v1.MarkReadResponse"> & {
+  /**
+   * unread is what the caller has not read in the room now.
+   *
+   * @generated from field: navi.v1.Unread unread = 1;
+   */
+  unread?: Unread | undefined;
+};
+
+/**
+ * Describes the message navi.v1.MarkReadResponse.
+ * Use `create(MarkReadResponseSchema)` to create a new message.
+ */
+export const MarkReadResponseSchema: GenMessage<MarkReadResponse> = /*@__PURE__*/
+  messageDesc(file_navi_v1_room, 61);
+
+/**
+ * @generated from message navi.v1.TypingRequest
+ */
+export type TypingRequest = Message<"navi.v1.TypingRequest"> & {
+  /**
+   * @generated from field: string project = 1;
+   */
+  project: string;
+
+  /**
+   * @generated from field: string room = 2;
+   */
+  room: string;
+
+  /**
+   * thread is empty for the room's timeline.
+   *
+   * @generated from field: string thread = 3;
+   */
+  thread: string;
+};
+
+/**
+ * Describes the message navi.v1.TypingRequest.
+ * Use `create(TypingRequestSchema)` to create a new message.
+ */
+export const TypingRequestSchema: GenMessage<TypingRequest> = /*@__PURE__*/
+  messageDesc(file_navi_v1_room, 62);
+
+/**
+ * @generated from message navi.v1.TypingResponse
+ */
+export type TypingResponse = Message<"navi.v1.TypingResponse"> & {
+};
+
+/**
+ * Describes the message navi.v1.TypingResponse.
+ * Use `create(TypingResponseSchema)` to create a new message.
+ */
+export const TypingResponseSchema: GenMessage<TypingResponse> = /*@__PURE__*/
+  messageDesc(file_navi_v1_room, 63);
+
+/**
+ * @generated from message navi.v1.ListRoomCandidatesRequest
+ */
+export type ListRoomCandidatesRequest = Message<"navi.v1.ListRoomCandidatesRequest"> & {
+  /**
+   * @generated from field: string project = 1;
+   */
+  project: string;
+
+  /**
+   * room, when set, leaves out the people who are members of it.
+   *
+   * @generated from field: string room = 2;
+   */
+  room: string;
+};
+
+/**
+ * Describes the message navi.v1.ListRoomCandidatesRequest.
+ * Use `create(ListRoomCandidatesRequestSchema)` to create a new message.
+ */
+export const ListRoomCandidatesRequestSchema: GenMessage<ListRoomCandidatesRequest> = /*@__PURE__*/
+  messageDesc(file_navi_v1_room, 64);
+
+/**
+ * @generated from message navi.v1.ListRoomCandidatesResponse
+ */
+export type ListRoomCandidatesResponse = Message<"navi.v1.ListRoomCandidatesResponse"> & {
+  /**
+   * @generated from field: repeated navi.v1.RoomCandidate candidates = 1;
+   */
+  candidates: RoomCandidate[];
+};
+
+/**
+ * Describes the message navi.v1.ListRoomCandidatesResponse.
+ * Use `create(ListRoomCandidatesResponseSchema)` to create a new message.
+ */
+export const ListRoomCandidatesResponseSchema: GenMessage<ListRoomCandidatesResponse> = /*@__PURE__*/
+  messageDesc(file_navi_v1_room, 65);
+
+/**
+ * RoomCandidate is a person of the project who may be added to a room by
+ * their login.
+ *
+ * @generated from message navi.v1.RoomCandidate
+ */
+export type RoomCandidate = Message<"navi.v1.RoomCandidate"> & {
+  /**
+   * @generated from field: string login = 1;
+   */
+  login: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message navi.v1.RoomCandidate.
+ * Use `create(RoomCandidateSchema)` to create a new message.
+ */
+export const RoomCandidateSchema: GenMessage<RoomCandidate> = /*@__PURE__*/
+  messageDesc(file_navi_v1_room, 66);
 
 /**
  * @generated from message navi.v1.FeedEntry
@@ -1844,7 +2523,7 @@ export type FeedEntry = Message<"navi.v1.FeedEntry"> & {
  * Use `create(FeedEntrySchema)` to create a new message.
  */
 export const FeedEntrySchema: GenMessage<FeedEntry> = /*@__PURE__*/
-  messageDesc(file_navi_v1_room, 48);
+  messageDesc(file_navi_v1_room, 67);
 
 /**
  * Role is what a member may do in a room.
@@ -1886,6 +2565,89 @@ export const RoleSchema: GenEnum<Role> = /*@__PURE__*/
   enumDesc(file_navi_v1_room, 0);
 
 /**
+ * AgentReplies is when a room's agent answers.
+ *
+ * @generated from enum navi.v1.AgentReplies
+ */
+export enum AgentReplies {
+  /**
+   * AGENT_REPLIES_UNSPECIFIED is ALL, what a room did before the setting.
+   *
+   * @generated from enum value: AGENT_REPLIES_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * AGENT_REPLIES_ALL: every message that opens a thread, and every message
+   * in a thread, wakes the agent.
+   *
+   * @generated from enum value: AGENT_REPLIES_ALL = 1;
+   */
+  ALL = 1,
+
+  /**
+   * AGENT_REPLIES_MENTION: a message opens a thread, and the agent answers
+   * only a thread it was brought into by a mention.
+   *
+   * @generated from enum value: AGENT_REPLIES_MENTION = 2;
+   */
+  MENTION = 2,
+
+  /**
+   * AGENT_REPLIES_OFF: the agent answers nothing. Threads still open.
+   *
+   * @generated from enum value: AGENT_REPLIES_OFF = 3;
+   */
+  OFF = 3,
+}
+
+/**
+ * Describes the enum navi.v1.AgentReplies.
+ */
+export const AgentRepliesSchema: GenEnum<AgentReplies> = /*@__PURE__*/
+  enumDesc(file_navi_v1_room, 1);
+
+/**
+ * AgentState is what a thread's agent is doing, as the room's index has it.
+ *
+ * @generated from enum navi.v1.AgentState
+ */
+export enum AgentState {
+  /**
+   * AGENT_STATE_UNSPECIFIED is idle: threads of rooms from before the index
+   * kept the state, and threads where the agent has done nothing.
+   *
+   * @generated from enum value: AGENT_STATE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: AGENT_STATE_IDLE = 1;
+   */
+  IDLE = 1,
+
+  /**
+   * AGENT_STATE_WORKING: a turn runs.
+   *
+   * @generated from enum value: AGENT_STATE_WORKING = 2;
+   */
+  WORKING = 2,
+
+  /**
+   * AGENT_STATE_FAILED: the last turn failed. The next turn replaces it.
+   *
+   * @generated from enum value: AGENT_STATE_FAILED = 3;
+   */
+  FAILED = 3,
+}
+
+/**
+ * Describes the enum navi.v1.AgentState.
+ */
+export const AgentStateSchema: GenEnum<AgentState> = /*@__PURE__*/
+  enumDesc(file_navi_v1_room, 2);
+
+/**
  * @generated from enum navi.v1.AuthorKind
  */
 export enum AuthorKind {
@@ -1920,7 +2682,7 @@ export enum AuthorKind {
  * Describes the enum navi.v1.AuthorKind.
  */
 export const AuthorKindSchema: GenEnum<AuthorKind> = /*@__PURE__*/
-  enumDesc(file_navi_v1_room, 1);
+  enumDesc(file_navi_v1_room, 3);
 
 /**
  * RoomService reads and drives the rooms of one navi project. A room is a
@@ -2035,7 +2797,8 @@ export const RoomService: GenService<{
     output: typeof ListMessagesResponseSchema;
   },
   /**
-   * Feed streams the events of a room after a cursor.
+   * Feed streams the events of a room after a cursor, and the room's
+   * presence.
    *
    * @generated from rpc navi.v1.RoomService.Feed
    */
@@ -2043,6 +2806,61 @@ export const RoomService: GenService<{
     methodKind: "server_streaming";
     input: typeof FeedRequestSchema;
     output: typeof FeedResponseSchema;
+  },
+  /**
+   * AddReaction puts the caller's reaction on a message. Adding one that is
+   * there changes nothing.
+   *
+   * @generated from rpc navi.v1.RoomService.AddReaction
+   */
+  addReaction: {
+    methodKind: "unary";
+    input: typeof AddReactionRequestSchema;
+    output: typeof AddReactionResponseSchema;
+  },
+  /**
+   * RemoveReaction takes the caller's reaction off a message.
+   *
+   * @generated from rpc navi.v1.RoomService.RemoveReaction
+   */
+  removeReaction: {
+    methodKind: "unary";
+    input: typeof RemoveReactionRequestSchema;
+    output: typeof RemoveReactionResponseSchema;
+  },
+  /**
+   * MarkRead moves the caller's read cursor in a thread, or in the room's
+   * timeline.
+   *
+   * @generated from rpc navi.v1.RoomService.MarkRead
+   */
+  markRead: {
+    methodKind: "unary";
+    input: typeof MarkReadRequestSchema;
+    output: typeof MarkReadResponseSchema;
+  },
+  /**
+   * Typing tells the room that the caller is typing, in a thread or in the
+   * room's timeline. It is ephemeral: it is not in the log and has no
+   * history.
+   *
+   * @generated from rpc navi.v1.RoomService.Typing
+   */
+  typing: {
+    methodKind: "unary";
+    input: typeof TypingRequestSchema;
+    output: typeof TypingResponseSchema;
+  },
+  /**
+   * ListRoomCandidates lists the people of the project who may be added to a
+   * room.
+   *
+   * @generated from rpc navi.v1.RoomService.ListRoomCandidates
+   */
+  listRoomCandidates: {
+    methodKind: "unary";
+    input: typeof ListRoomCandidatesRequestSchema;
+    output: typeof ListRoomCandidatesResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_navi_v1_room, 0);

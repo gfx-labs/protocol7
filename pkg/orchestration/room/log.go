@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"go.temporal.io/sdk/temporal"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -136,6 +138,43 @@ type posted struct {
 	// seq is the sequence of the event that posted it.
 	seq     uint64
 	deleted bool
+	// reactions are the emoji on it, in the order of their first use.
+	reactions []*Reaction
+}
+
+// shown is the message as a reader gets it: with its reactions folded in.
+func (p *posted) shown() *RoomMessage {
+	if len(p.reactions) == 0 {
+		return p.message
+	}
+	message := proto.Clone(p.message).(*RoomMessage)
+	for _, reaction := range p.reactions {
+		message.Reactions = append(message.Reactions, proto.Clone(reaction).(*Reaction))
+	}
+	return message
+}
+
+// react puts a login's emoji on the message, or takes it off. An emoji a
+// login has put already stays one, and one that is not there stays absent.
+func (p *posted) react(emoji, login string, added bool) {
+	index := slices.IndexFunc(p.reactions, func(reaction *Reaction) bool { return reaction.Emoji == emoji })
+	if index < 0 {
+		if added {
+			p.reactions = append(p.reactions, &Reaction{Emoji: emoji, Logins: []string{login}})
+		}
+		return
+	}
+	reaction := p.reactions[index]
+	has := slices.IndexFunc(reaction.Logins, func(known string) bool { return strings.EqualFold(known, login) })
+	switch {
+	case added && has < 0:
+		reaction.Logins = append(reaction.Logins, login)
+	case !added && has >= 0:
+		reaction.Logins = slices.Delete(reaction.Logins, has, has+1)
+		if len(reaction.Logins) == 0 {
+			p.reactions = slices.Delete(p.reactions, index, index+1)
+		}
+	}
 }
 
 // threadFold folds the events of a room into one thread's messages, in the order
@@ -176,6 +215,15 @@ func (f *threadFold) apply(seq uint64, event *RoomEvent) {
 	case event.GetMessageDeleted() != nil:
 		if entry := f.byID[event.GetMessageDeleted().Message]; entry != nil {
 			entry.deleted = true
+		}
+	case event.GetReactionAdded() != nil || event.GetReactionRemoved() != nil:
+		added := event.GetReactionAdded() != nil
+		change := event.GetReactionAdded()
+		if !added {
+			change = event.GetReactionRemoved()
+		}
+		if entry := f.byID[change.Message]; entry != nil && !entry.deleted {
+			entry.react(change.Emoji, change.Login, added)
 		}
 	case event.GetTurnStarted() != nil:
 		f.running = []*RoomEvent{event}
@@ -252,7 +300,7 @@ func (l *Log) Messages(ctx context.Context, room, thread string, before uint64, 
 		kept = kept[extra:]
 	}
 	for _, entry := range kept {
-		page.Messages = append(page.Messages, entry.message)
+		page.Messages = append(page.Messages, entry.shown())
 	}
 	return page, nil
 }

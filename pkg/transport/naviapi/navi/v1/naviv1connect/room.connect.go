@@ -46,6 +46,17 @@ const (
 	RoomServiceListMessagesProcedure = "/navi.v1.RoomService/ListMessages"
 	// RoomServiceFeedProcedure is the procedure name of the RoomService's Feed RPC.
 	RoomServiceFeedProcedure = "/navi.v1.RoomService/Feed"
+	// RoomServiceAddReactionProcedure is the procedure name of the RoomService's AddReaction RPC.
+	RoomServiceAddReactionProcedure = "/navi.v1.RoomService/AddReaction"
+	// RoomServiceRemoveReactionProcedure is the procedure name of the RoomService's RemoveReaction RPC.
+	RoomServiceRemoveReactionProcedure = "/navi.v1.RoomService/RemoveReaction"
+	// RoomServiceMarkReadProcedure is the procedure name of the RoomService's MarkRead RPC.
+	RoomServiceMarkReadProcedure = "/navi.v1.RoomService/MarkRead"
+	// RoomServiceTypingProcedure is the procedure name of the RoomService's Typing RPC.
+	RoomServiceTypingProcedure = "/navi.v1.RoomService/Typing"
+	// RoomServiceListRoomCandidatesProcedure is the procedure name of the RoomService's
+	// ListRoomCandidates RPC.
+	RoomServiceListRoomCandidatesProcedure = "/navi.v1.RoomService/ListRoomCandidates"
 )
 
 var (
@@ -129,6 +140,42 @@ var (
 			Procedure:  RoomServiceFeedProcedure,
 		}
 	})
+	roomServiceAddReactionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_navi_v1_room_proto.Services().ByName("RoomService").Methods().ByName("AddReaction"),
+			Procedure:  RoomServiceAddReactionProcedure,
+		}
+	})
+	roomServiceRemoveReactionSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_navi_v1_room_proto.Services().ByName("RoomService").Methods().ByName("RemoveReaction"),
+			Procedure:  RoomServiceRemoveReactionProcedure,
+		}
+	})
+	roomServiceMarkReadSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_navi_v1_room_proto.Services().ByName("RoomService").Methods().ByName("MarkRead"),
+			Procedure:  RoomServiceMarkReadProcedure,
+		}
+	})
+	roomServiceTypingSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_navi_v1_room_proto.Services().ByName("RoomService").Methods().ByName("Typing"),
+			Procedure:  RoomServiceTypingProcedure,
+		}
+	})
+	roomServiceListRoomCandidatesSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType:       connect.StreamTypeUnary,
+			Schema:           v1.File_navi_v1_room_proto.Services().ByName("RoomService").Methods().ByName("ListRoomCandidates"),
+			Procedure:        RoomServiceListRoomCandidatesProcedure,
+			IdempotencyLevel: connect.IdempotencyNoSideEffects,
+		}
+	})
 )
 
 // RoomServiceClient is a client for the navi.v1.RoomService service.
@@ -155,8 +202,24 @@ type RoomServiceClient interface {
 	StopTurn(context.Context, *v1.StopTurnRequest) (*v1.StopTurnResponse, error)
 	// ListMessages reads a page of one thread, before a cursor.
 	ListMessages(context.Context, *v1.ListMessagesRequest) (*v1.ListMessagesResponse, error)
-	// Feed streams the events of a room after a cursor.
+	// Feed streams the events of a room after a cursor, and the room's
+	// presence.
 	Feed(context.Context, *v1.FeedRequest) (RoomServiceFeedClientStream, error)
+	// AddReaction puts the caller's reaction on a message. Adding one that is
+	// there changes nothing.
+	AddReaction(context.Context, *v1.AddReactionRequest) (*v1.AddReactionResponse, error)
+	// RemoveReaction takes the caller's reaction off a message.
+	RemoveReaction(context.Context, *v1.RemoveReactionRequest) (*v1.RemoveReactionResponse, error)
+	// MarkRead moves the caller's read cursor in a thread, or in the room's
+	// timeline.
+	MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error)
+	// Typing tells the room that the caller is typing, in a thread or in the
+	// room's timeline. It is ephemeral: it is not in the log and has no
+	// history.
+	Typing(context.Context, *v1.TypingRequest) (*v1.TypingResponse, error)
+	// ListRoomCandidates lists the people of the project who may be added to a
+	// room.
+	ListRoomCandidates(context.Context, *v1.ListRoomCandidatesRequest) (*v1.ListRoomCandidatesResponse, error)
 }
 
 // NewRoomServiceClient constructs a client for the navi.v1.RoomService service. Multiple service
@@ -209,8 +272,24 @@ type RoomServiceHandler interface {
 	StopTurn(context.Context, *v1.StopTurnRequest) (*v1.StopTurnResponse, error)
 	// ListMessages reads a page of one thread, before a cursor.
 	ListMessages(context.Context, *v1.ListMessagesRequest) (*v1.ListMessagesResponse, error)
-	// Feed streams the events of a room after a cursor.
+	// Feed streams the events of a room after a cursor, and the room's
+	// presence.
 	Feed(context.Context, *v1.FeedRequest, RoomServiceFeedServerStream) error
+	// AddReaction puts the caller's reaction on a message. Adding one that is
+	// there changes nothing.
+	AddReaction(context.Context, *v1.AddReactionRequest) (*v1.AddReactionResponse, error)
+	// RemoveReaction takes the caller's reaction off a message.
+	RemoveReaction(context.Context, *v1.RemoveReactionRequest) (*v1.RemoveReactionResponse, error)
+	// MarkRead moves the caller's read cursor in a thread, or in the room's
+	// timeline.
+	MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error)
+	// Typing tells the room that the caller is typing, in a thread or in the
+	// room's timeline. It is ephemeral: it is not in the log and has no
+	// history.
+	Typing(context.Context, *v1.TypingRequest) (*v1.TypingResponse, error)
+	// ListRoomCandidates lists the people of the project who may be added to a
+	// room.
+	ListRoomCandidates(context.Context, *v1.ListRoomCandidatesRequest) (*v1.ListRoomCandidatesResponse, error)
 }
 
 // RegisterRoomServiceHandler registers svc as the navi.v1.RoomService implementation on server.
@@ -228,6 +307,11 @@ func RegisterRoomServiceHandler(server *connect.Server, svc RoomServiceHandler) 
 		connect.Method{Spec: roomServiceStopTurnSpec(), Handler: adapter.stopTurn},
 		connect.Method{Spec: roomServiceListMessagesSpec(), Handler: adapter.listMessages},
 		connect.Method{Spec: roomServiceFeedSpec(), Handler: adapter.feed},
+		connect.Method{Spec: roomServiceAddReactionSpec(), Handler: adapter.addReaction},
+		connect.Method{Spec: roomServiceRemoveReactionSpec(), Handler: adapter.removeReaction},
+		connect.Method{Spec: roomServiceMarkReadSpec(), Handler: adapter.markRead},
+		connect.Method{Spec: roomServiceTypingSpec(), Handler: adapter.typing},
+		connect.Method{Spec: roomServiceListRoomCandidatesSpec(), Handler: adapter.listRoomCandidates},
 	)
 }
 
@@ -291,6 +375,26 @@ func (UnimplementedRoomServiceHandler) ListMessages(context.Context, *v1.ListMes
 
 func (UnimplementedRoomServiceHandler) Feed(context.Context, *v1.FeedRequest, RoomServiceFeedServerStream) error {
 	return connect.NewError(connect.CodeUnimplemented, "navi.v1.RoomService.Feed is not implemented")
+}
+
+func (UnimplementedRoomServiceHandler) AddReaction(context.Context, *v1.AddReactionRequest) (*v1.AddReactionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "navi.v1.RoomService.AddReaction is not implemented")
+}
+
+func (UnimplementedRoomServiceHandler) RemoveReaction(context.Context, *v1.RemoveReactionRequest) (*v1.RemoveReactionResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "navi.v1.RoomService.RemoveReaction is not implemented")
+}
+
+func (UnimplementedRoomServiceHandler) MarkRead(context.Context, *v1.MarkReadRequest) (*v1.MarkReadResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "navi.v1.RoomService.MarkRead is not implemented")
+}
+
+func (UnimplementedRoomServiceHandler) Typing(context.Context, *v1.TypingRequest) (*v1.TypingResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "navi.v1.RoomService.Typing is not implemented")
+}
+
+func (UnimplementedRoomServiceHandler) ListRoomCandidates(context.Context, *v1.ListRoomCandidatesRequest) (*v1.ListRoomCandidatesResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "navi.v1.RoomService.ListRoomCandidates is not implemented")
 }
 
 type roomServiceClient struct {
@@ -383,6 +487,46 @@ func (c *roomServiceClient) Feed(ctx context.Context, req *v1.FeedRequest) (Room
 		return RoomServiceFeedClientStream{}, err
 	}
 	return RoomServiceFeedClientStream{stream: stream}, nil
+}
+
+func (c *roomServiceClient) AddReaction(ctx context.Context, req *v1.AddReactionRequest) (*v1.AddReactionResponse, error) {
+	var res v1.AddReactionResponse
+	if err := c.client.CallUnary(ctx, roomServiceAddReactionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *roomServiceClient) RemoveReaction(ctx context.Context, req *v1.RemoveReactionRequest) (*v1.RemoveReactionResponse, error) {
+	var res v1.RemoveReactionResponse
+	if err := c.client.CallUnary(ctx, roomServiceRemoveReactionSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *roomServiceClient) MarkRead(ctx context.Context, req *v1.MarkReadRequest) (*v1.MarkReadResponse, error) {
+	var res v1.MarkReadResponse
+	if err := c.client.CallUnary(ctx, roomServiceMarkReadSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *roomServiceClient) Typing(ctx context.Context, req *v1.TypingRequest) (*v1.TypingResponse, error) {
+	var res v1.TypingResponse
+	if err := c.client.CallUnary(ctx, roomServiceTypingSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *roomServiceClient) ListRoomCandidates(ctx context.Context, req *v1.ListRoomCandidatesRequest) (*v1.ListRoomCandidatesResponse, error) {
+	var res v1.ListRoomCandidatesResponse
+	if err := c.client.CallUnary(ctx, roomServiceListRoomCandidatesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
 }
 
 type roomServiceHandler struct{ svc RoomServiceHandler }
@@ -513,4 +657,64 @@ func (h roomServiceHandler) feed(ctx context.Context, _ connect.Spec, stream con
 		return err
 	}
 	return h.svc.Feed(ctx, &req, RoomServiceFeedServerStream{stream: stream})
+}
+
+func (h roomServiceHandler) addReaction(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.AddReactionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.AddReaction(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h roomServiceHandler) removeReaction(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.RemoveReactionRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.RemoveReaction(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h roomServiceHandler) markRead(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.MarkReadRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.MarkRead(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h roomServiceHandler) typing(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.TypingRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Typing(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h roomServiceHandler) listRoomCandidates(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListRoomCandidatesRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListRoomCandidates(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
 }
