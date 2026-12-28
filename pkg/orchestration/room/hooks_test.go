@@ -90,3 +90,22 @@ func TestThreadHooks(t *testing.T) {
 	require.Equal(t, "robot (sub-chat)", notice.GetAuthor().GetName())
 	require.Equal(t, "it is done", Plain(notice))
 }
+
+// The author of a message keeps navi's word that they administer the project,
+// whether or not they are a member of the room, so that a thread's tools know
+// whom the turn works for. A caller who is not an admin is not made one.
+func TestResolveKeepsAdmin(t *testing.T) {
+	state := &RoomState{Id: "r", Members: []*Member{{Login: "alice", Role: RoleMember}, {Login: "bob", Role: RoleMember}}}
+	for _, test := range []struct {
+		by    *Author
+		admin bool
+	}{
+		{&Author{Login: "alice", Admin: true}, true},
+		{&Author{Login: "bob"}, false},
+		{&Author{Login: "carol", Admin: true}, true},
+	} {
+		who, err := resolve(state, test.by, RoleMember)
+		require.NoError(t, err)
+		require.Equal(t, test.admin, who.author.GetAdmin(), test.by.Login)
+	}
+}
