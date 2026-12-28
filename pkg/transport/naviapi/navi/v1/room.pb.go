@@ -79,19 +79,21 @@ func (Role) EnumDescriptor() ([]byte, []int) {
 	return file_navi_v1_room_proto_rawDescGZIP(), []int{0}
 }
 
-// AgentReplies is when a room's agent answers.
+// AgentReplies is when a room's agent answers a message that opens a thread.
+// Once a thread is open, the agent answers every message in it, unless the
+// message is quiet. Only OFF stops that.
 type AgentReplies int32
 
 const (
-	// AGENT_REPLIES_UNSPECIFIED is ALL, what a room did before the setting.
+	// AGENT_REPLIES_UNSPECIFIED is ALL, what a room did before the setting. A
+	// room that is created without a setting gets MENTION.
 	AgentReplies_AGENT_REPLIES_UNSPECIFIED AgentReplies = 0
-	// AGENT_REPLIES_ALL: every message that opens a thread, and every message
-	// in a thread, wakes the agent.
+	// AGENT_REPLIES_ALL: every message that opens a thread wakes the agent.
 	AgentReplies_AGENT_REPLIES_ALL AgentReplies = 1
-	// AGENT_REPLIES_MENTION: a message opens a thread, and the agent answers
-	// only a thread it was brought into by a mention.
+	// AGENT_REPLIES_MENTION: a message that opens a thread wakes the agent only
+	// if it mentions it (a mention part or @agent). The thread opens either way.
 	AgentReplies_AGENT_REPLIES_MENTION AgentReplies = 2
-	// AGENT_REPLIES_OFF: the agent answers nothing. Threads still open.
+	// AGENT_REPLIES_OFF: the agent answers nothing, in threads too.
 	AgentReplies_AGENT_REPLIES_OFF AgentReplies = 3
 )
 
@@ -410,7 +412,8 @@ type RoomSettings struct {
 	// allow_guests lets a platform user who is no member post. Their turns use
 	// the room's models and credentials.
 	AllowGuests bool `protobuf:"varint,4,opt,name=allow_guests,json=allowGuests,proto3" json:"allow_guests,omitempty"`
-	// agent_replies says when the agent answers. Unset is ALL.
+	// agent_replies says when the agent answers a message that opens a thread.
+	// Unset is ALL for a room that exists, and a new room gets MENTION.
 	AgentReplies AgentReplies `protobuf:"varint,5,opt,name=agent_replies,json=agentReplies,proto3,enum=navi.v1.AgentReplies" json:"agent_replies,omitempty"`
 	// agent_handle is a name besides "agent" that a message uses to mention the
 	// agent: a Mention part with that login, or @name in its markdown.
@@ -1195,10 +1198,11 @@ type ThreadRef struct {
 	LastReplyAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=last_reply_at,json=lastReplyAt,proto3" json:"last_reply_at,omitempty"`
 	// agent_state is what the thread's agent is doing.
 	AgentState AgentState `protobuf:"varint,11,opt,name=agent_state,json=agentState,proto3,enum=navi.v1.AgentState" json:"agent_state,omitempty"`
-	// agent_joined says that the agent was brought into the thread: it
-	// answered, or a message mentioned it. A thread the agent has not joined
-	// stays silent until a message mentions it, in a room that answers on
-	// mention.
+	// agent_joined is not used: the agent answers every message of a thread,
+	// so there is no state of having been brought in. The field stays because a
+	// schema cannot drop a field in use.
+	//
+	// Deprecated: Marked as deprecated in navi/v1/room.proto.
 	AgentJoined bool `protobuf:"varint,12,opt,name=agent_joined,json=agentJoined,proto3" json:"agent_joined,omitempty"`
 	// activity holds the times of the thread's latest messages, as unix
 	// nanoseconds, oldest first, at most 100. The room counts what a member has
@@ -1315,6 +1319,7 @@ func (x *ThreadRef) GetAgentState() AgentState {
 	return AgentState_AGENT_STATE_UNSPECIFIED
 }
 
+// Deprecated: Marked as deprecated in navi/v1/room.proto.
 func (x *ThreadRef) GetAgentJoined() bool {
 	if x != nil {
 		return x.AgentJoined
@@ -1721,9 +1726,9 @@ type Inbound struct {
 	// roots a fork, where it is whoever forked.
 	OnBehalfOf string `protobuf:"bytes,5,opt,name=on_behalf_of,json=onBehalfOf,proto3" json:"on_behalf_of,omitempty"`
 	// hold says that the message does not wake the agent, though it is not
-	// quiet: it came to a thread that the agent has not joined, or mentions
-	// only other people. It waits in the queue as context for the next turn,
-	// like a quiet message.
+	// quiet: it opened a thread in a room that answers on mention and did not
+	// mention the agent, or the room's agent is off. It waits in the queue as
+	// context for the next turn, like a quiet message.
 	Hold          bool `protobuf:"varint,6,opt,name=hold,proto3" json:"hold,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5264,7 +5269,7 @@ const file_navi_v1_room_proto_rawDesc = "" +
 	"\x06logins\x18\x02 \x03(\tR\x06logins\"@\n" +
 	"\fThreadOrigin\x12\x16\n" +
 	"\x06thread\x18\x01 \x01(\tR\x06thread\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xf7\x03\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xfb\x03\n" +
 	"\tThreadRef\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04root\x18\x02 \x01(\tR\x04root\x126\n" +
@@ -5280,8 +5285,8 @@ const file_navi_v1_room_proto_rawDesc = "" +
 	"\rlast_reply_at\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\vlastReplyAt\x124\n" +
 	"\vagent_state\x18\v \x01(\x0e2\x13.navi.v1.AgentStateR\n" +
-	"agentState\x12!\n" +
-	"\fagent_joined\x18\f \x01(\bR\vagentJoined\x12\x1a\n" +
+	"agentState\x12%\n" +
+	"\fagent_joined\x18\f \x01(\bB\x02\x18\x01R\vagentJoined\x12\x1a\n" +
 	"\bactivity\x18\r \x03(\x03R\bactivity\"X\n" +
 	"\aReceipt\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12\x16\n" +

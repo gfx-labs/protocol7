@@ -330,7 +330,6 @@ func (r *roomRun) post(ctx workflow.Context, request *PostMessageRequest) (*Post
 		if err := workflow.SignalExternalWorkflow(ctx, ThreadWorkflowID(r.state.Id, request.Thread), "", SignalInbound, inbound).Get(ctx, nil); err != nil {
 			return nil, fmt.Errorf("hand the message to thread %s: %w", request.Thread, err)
 		}
-		ref.AgentJoined = ref.AgentJoined || wake
 		login := message.GetAuthor().GetLogin()
 		note(ref, message.Time.AsTime(), login, true)
 		if login != "" {
@@ -345,7 +344,7 @@ func (r *roomRun) post(ctx workflow.Context, request *PostMessageRequest) (*Post
 		return nil, err
 	}
 	message.Thread = threadID
-	if err := r.openThread(ctx, &ThreadRef{Id: threadID, Root: messageID, AgentJoined: wake}, []*RoomMessage{message}, []*Inbound{inbound}, nil, who.author.GetLogin()); err != nil {
+	if err := r.openThread(ctx, &ThreadRef{Id: threadID, Root: messageID}, []*RoomMessage{message}, []*Inbound{inbound}, nil, who.author.GetLogin()); err != nil {
 		return nil, err
 	}
 	r.remember(&Receipt{ClientId: request.ClientId, Thread: threadID, Message: messageID})
@@ -485,7 +484,6 @@ func (r *roomRun) fork(ctx workflow.Context, request *ForkThreadRequest) (*ForkT
 	}
 	ref := &ThreadRef{
 		Id: threadID, Root: rootID, ForkedFrom: &ThreadOrigin{Thread: request.Thread, Message: request.Message},
-		AgentJoined: len(queue) > 0 && !hold,
 	}
 	if err := r.openThread(ctx, ref, messages, queue, transcript, who.author.GetLogin()); err != nil {
 		return nil, err
@@ -536,7 +534,12 @@ func changed(state *RoomState, request *UpdateRoomRequest) (*RoomState, error) {
 		next.Name = request.Name
 	}
 	if request.Settings != nil {
+		// A client that does not know the setting leaves it as it was.
+		kept := state.GetSettings().GetAgentReplies()
 		next.Settings = request.Settings
+		if next.Settings.AgentReplies == 0 {
+			next.Settings.AgentReplies = kept
+		}
 	}
 	next.Members = slices.DeleteFunc(next.Members, func(member *Member) bool { return slices.Contains(request.RemoveMembers, member.Login) })
 	for _, member := range request.UpsertMembers {

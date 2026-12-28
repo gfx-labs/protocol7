@@ -2,6 +2,7 @@ package room
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -18,9 +19,9 @@ func handles(settings *RoomSettings) []string {
 	return found
 }
 
-// mentions says whether the parts of a message mention the agent, and whether
-// they mention anyone else.
-func mentions(settings *RoomSettings, parts []*Part) (agent, others bool) {
+// mentionsAgent says whether the parts of a message mention the agent: a
+// Mention part with one of its names, or @name in the markdown.
+func mentionsAgent(settings *RoomSettings, parts []*Part) bool {
 	names := handles(settings)
 	var quoted []string
 	for _, name := range names {
@@ -30,56 +31,40 @@ func mentions(settings *RoomSettings, parts []*Part) (agent, others bool) {
 	// name.
 	inText := regexp.MustCompile(`(?i)(?:^|[^\w@.-])@(?:` + strings.Join(quoted, "|") + `)(?:$|[^\w-])`)
 	for _, part := range parts {
-		if mention := part.GetMention(); mention != nil {
-			if isHandle(names, mention.GetLogin()) {
-				agent = true
-			} else if mention.GetLogin() != "" {
-				others = true
-			}
+		if mention := part.GetMention(); mention != nil && isHandle(names, mention.GetLogin()) {
+			return true
 		}
 		if text := part.GetMarkdown(); text != "" && inText.MatchString(text) {
-			agent = true
-		}
-	}
-	return agent, others
-}
-
-func isHandle(names []string, login string) bool {
-	login = strings.ToLower(strings.TrimPrefix(login, "@"))
-	for _, name := range names {
-		if name == login {
 			return true
 		}
 	}
 	return false
 }
 
-// wakes says whether a message calls for an answer from the room's agent, by
-// the room's setting, whether the agent has joined the thread, and what the
-// message mentions. A quiet message never wakes it. ref is nil for a message
-// that opens a thread.
+func isHandle(names []string, login string) bool {
+	login = strings.ToLower(strings.TrimPrefix(login, "@"))
+	return slices.Contains(names, login)
+}
+
+// wakes says whether a message calls for an answer from the room's agent. A
+// quiet message never does. ref is nil for a message that opens a thread.
 //
-//   - ALL (the default): every message that opens a thread wakes it, and so
-//     does every message in a thread, except one that mentions only other
-//     people.
-//   - MENTION: a message wakes it when it mentions the agent, or is in a
-//     thread the agent has joined (it was mentioned there before) and does not
-//     mention only other people.
-//   - OFF: none does.
+//   - A message in a thread always does: the agent answers everything said in
+//     a thread, whether or not the message or the root mentions it.
+//   - A message that opens a thread does in ALL, does only when it mentions the
+//     agent in MENTION, and never in OFF.
+//   - In OFF the agent answers nothing at all, in threads too.
+//
+// A room's setting is unset (ALL) for rooms from before it; the SDK's client
+// gives a new room MENTION.
 func wakes(settings *RoomSettings, ref *ThreadRef, parts []*Part, quiet bool) bool {
 	mode := settings.GetAgentReplies()
-	if quiet || mode == AgentRepliesOff {
-		return false
-	}
-	agent, others := mentions(settings, parts)
 	switch {
-	case ref == nil:
-		return mode != AgentRepliesMention || agent
-	case agent:
-		return true
-	case others:
+	case quiet || mode == AgentRepliesOff:
 		return false
+	case ref != nil:
+		return true
 	default:
-		return mode != AgentRepliesMention || ref.GetAgentJoined()
+		return mode != AgentRepliesMention || mentionsAgent(settings, parts)
 	}
 }

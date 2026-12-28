@@ -141,24 +141,27 @@ message RoomSettings {
   // allow_guests lets a platform user who is no member post. Their turns use
   // the room's models and credentials.
   bool allow_guests = 4;
-  // agent_replies says when the agent answers. Unset is ALL.
+  // agent_replies says when the agent answers a message that opens a thread.
+  // Unset is ALL for a room that exists, and a new room gets MENTION.
   AgentReplies agent_replies = 5;
   // agent_handle is a name besides "agent" that a message uses to mention the
   // agent: a Mention part with that login, or @name in its markdown.
   string agent_handle = 6;
 }
 
-// AgentReplies is when a room's agent answers.
+// AgentReplies is when a room's agent answers a message that opens a thread.
+// Once a thread is open, the agent answers every message in it, unless the
+// message is quiet. Only OFF stops that.
 enum AgentReplies {
-  // AGENT_REPLIES_UNSPECIFIED is ALL, what a room did before the setting.
+  // AGENT_REPLIES_UNSPECIFIED is ALL, what a room did before the setting. A
+  // room that is created without a setting gets MENTION.
   AGENT_REPLIES_UNSPECIFIED = 0;
-  // AGENT_REPLIES_ALL: every message that opens a thread, and every message
-  // in a thread, wakes the agent.
+  // AGENT_REPLIES_ALL: every message that opens a thread wakes the agent.
   AGENT_REPLIES_ALL = 1;
-  // AGENT_REPLIES_MENTION: a message opens a thread, and the agent answers
-  // only a thread it was brought into by a mention.
+  // AGENT_REPLIES_MENTION: a message that opens a thread wakes the agent only
+  // if it mentions it (a mention part or @agent). The thread opens either way.
   AGENT_REPLIES_MENTION = 2;
-  // AGENT_REPLIES_OFF: the agent answers nothing. Threads still open.
+  // AGENT_REPLIES_OFF: the agent answers nothing, in threads too.
   AGENT_REPLIES_OFF = 3;
 }
 
@@ -301,11 +304,10 @@ message ThreadRef {
   google.protobuf.Timestamp last_reply_at = 10;
   // agent_state is what the thread's agent is doing.
   AgentState agent_state = 11;
-  // agent_joined says that the agent was brought into the thread: it
-  // answered, or a message mentioned it. A thread the agent has not joined
-  // stays silent until a message mentions it, in a room that answers on
-  // mention.
-  bool agent_joined = 12;
+  // agent_joined is not used: the agent answers every message of a thread,
+  // so there is no state of having been brought in. The field stays because a
+  // schema cannot drop a field in use.
+  bool agent_joined = 12 [deprecated = true];
   // activity holds the times of the thread's latest messages, as unix
   // nanoseconds, oldest first, at most 100. The room counts what a member has
   // not read from them. A reader of the room through GetRoom does not get it.
@@ -384,9 +386,9 @@ message Inbound {
   // roots a fork, where it is whoever forked.
   string on_behalf_of = 5;
   // hold says that the message does not wake the agent, though it is not
-  // quiet: it came to a thread that the agent has not joined, or mentions
-  // only other people. It waits in the queue as context for the next turn,
-  // like a quiet message.
+  // quiet: it opened a thread in a room that answers on mention and did not
+  // mention the agent, or the room's agent is off. It waits in the queue as
+  // context for the next turn, like a quiet message.
   bool hold = 6;
 }
 
