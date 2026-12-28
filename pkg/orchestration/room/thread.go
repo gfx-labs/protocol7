@@ -9,6 +9,7 @@ import (
 
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/gfx-labs/protocol7/pkg/domain/navi"
@@ -24,6 +25,9 @@ const (
 	// state is a workflow input and a query result, so it stays small.
 	historyKept = 8
 	historyText = 1200
+	// heldKept is how many messages that did not wake the agent a thread
+	// keeps for its next turn. The first, the root, is always kept.
+	heldKept = 200
 )
 
 // turnRetry keeps p7's ten attempts, which carry a turn across a worker
@@ -184,8 +188,29 @@ func (t *threadRun) take(message *Inbound) {
 		return
 	}
 	t.state.Queue = append(t.state.Queue, message)
+	t.trimHeld()
 	if limit := message.GetIdleLimit(); limit != nil {
 		t.state.IdleLimit = limit
+	}
+}
+
+// trimHeld keeps the messages that did not wake the agent to the latest
+// heldKept and the root, which is the context of a thread it has not joined.
+func (t *threadRun) trimHeld() {
+	held := 0
+	for _, queued := range t.state.Queue {
+		if queued.Hold {
+			held++
+		}
+	}
+	for ; held > heldKept; held-- {
+		drop := slices.IndexFunc(t.state.Queue, func(queued *Inbound) bool {
+			return queued.Hold && queued.Message.Id != t.state.Root
+		})
+		if drop < 0 {
+			return
+		}
+		t.state.Queue = slices.Delete(t.state.Queue, drop, drop+1)
 	}
 }
 
@@ -215,9 +240,13 @@ func (t *threadRun) remove(request *DeleteMessageRequest) {
 	t.state.Queue = slices.DeleteFunc(t.state.Queue, func(queued *Inbound) bool { return queued.Message.Id == request.Message })
 }
 
-// waiting is true when a message that is not quiet waits.
+// calls says that a queued message calls for a turn: it is not quiet and not
+// held back.
+func calls(queued *Inbound) bool { return !queued.Message.GetQuiet() && !queued.Hold }
+
+// waiting is true when a message that wakes the agent waits.
 func (t *threadRun) waiting() bool {
-	return slices.ContainsFunc(t.state.Queue, func(queued *Inbound) bool { return !queued.Message.GetQuiet() })
+	return slices.ContainsFunc(t.state.Queue, calls)
 }
 
 func (t *threadRun) idleLimit() time.Duration {
@@ -272,7 +301,7 @@ func (t *threadRun) answer(ctx workflow.Context) {
 	state := t.state
 	queue := state.Queue
 	state.Queue = nil
-	lead := queue[slices.IndexFunc(queue, func(queued *Inbound) bool { return !queued.Message.GetQuiet() })]
+	lead := queue[slices.IndexFunc(queue, calls)]
 	state.Turns++
 	turnID := fmt.Sprintf("%s-%d", state.Id, state.Turns)
 	state.CurrentTurn, state.Credentials, state.Status = turnID, lead.Credentials, StatusRunning
@@ -283,8 +312,19 @@ func (t *threadRun) answer(ctx workflow.Context) {
 	var messages []*RoomMessage
 	var ids []string
 	for _, queued := range queue {
-		messages = append(messages, queued.Message)
+		message := queued.Message
+		if queued.Hold {
+			// Nobody asked the agent this: the turn shows it as context, as
+			// it does a quiet message. The log keeps it as it was.
+			message = proto.Clone(message).(*RoomMessage)
+			message.Quiet = true
+		}
+		messages = append(messages, message)
 		ids = append(ids, queued.Message.Id)
+	}
+	reporting := workflow.GetVersion(ctx, "thread-activity", workflow.DefaultVersion, 1) != workflow.DefaultVersion
+	if reporting {
+		t.report(ctx, &ThreadActivity{Thread: state.Id, State: AgentWorking})
 	}
 	_ = publish(ctx, &RoomEvent{Room: state.Room, Thread: state.Id, Event: &naviv1.RoomEvent_TurnStarted{TurnStarted: &naviv1.TurnStarted{
 		Turn: turnID, Messages: ids, OnBehalfOf: lead.OnBehalfOf, Models: lead.Models,
@@ -310,6 +350,7 @@ func (t *threadRun) answer(ctx workflow.Context) {
 		ended.StopReason, ended.Error = p7.StopFailed, Cause(err)
 	}
 	state.Error = ended.Error
+	var replied *RoomMessage
 	if turn.Text != "" && err == nil {
 		if replyID, err := newID(ctx); err == nil {
 			reply := &RoomMessage{
@@ -317,7 +358,7 @@ func (t *threadRun) answer(ctx workflow.Context) {
 				Author: &Author{Kind: AuthorAgent, Name: t.options.Agent}, Parts: Text(turn.Text),
 			}
 			if publish(ctx, &RoomEvent{Room: state.Room, Thread: state.Id, Event: &naviv1.RoomEvent_MessagePosted{MessagePosted: reply}}) == nil {
-				ended.Reply = replyID
+				ended.Reply, replied = replyID, reply
 			}
 		}
 	}
@@ -335,6 +376,26 @@ func (t *threadRun) answer(ctx workflow.Context) {
 	state.CurrentTurn, state.Credentials = "", ""
 	state.LastActive = timestamppb.New(workflow.Now(ctx))
 	t.syncSession()
+	// The thread is done with the turn before the room hears of it.
+	if reporting {
+		done := &ThreadActivity{Thread: state.Id, State: AgentIdle}
+		if ended.Error != "" {
+			done.State = AgentFailed
+		}
+		if replied != nil {
+			done.Reply, done.ReplyTime = replied.Id, replied.Time
+		}
+		t.report(ctx, done)
+	}
+}
+
+// report tells the thread's room what the agent does. The room may be gone, or
+// slow to take it, and the thread goes on either way.
+func (t *threadRun) report(ctx workflow.Context, activity *ThreadActivity) {
+	err := workflow.SignalExternalWorkflow(ctx, RoomWorkflowID(t.state.Room), "", SignalThread, activity).Get(ctx, nil)
+	if err != nil {
+		workflow.GetLogger(ctx).Warn("report to the room", "thread", t.state.Id, "error", err)
+	}
 }
 
 // runTurn opens the session if there is none and prompts it. A session that is
