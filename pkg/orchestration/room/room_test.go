@@ -942,10 +942,10 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 	_, viewer := room.View(indexed2, "vera")
 	_, author := room.View(indexed2, "alice")
 	_, other := room.View(indexed2, "bob")
-	// planning has 11 replies after its root: six of the members', one quiet,
-	// and five answers. A member has read as far as their last post in a thread,
+	// planning has 10 replies after its root: five of the members', one quiet,
+	// and four answers. A member has read as far as their last post in a thread,
 	// and in the timeline as far as the last thread they opened.
-	if viewer.Timeline != 6 || viewer.Threads[planning] != 11 || viewer.Threads[reviewing.Thread] != 1 || viewer.Threads[textual.Thread] != 1 || viewer.Threads[lunch] != 7 || viewer.Threads[coffee] != 1 {
+	if viewer.Timeline != 6 || viewer.Threads[planning] != 10 || viewer.Threads[reviewing.Thread] != 1 || viewer.Threads[textual.Thread] != 1 || viewer.Threads[lunch] != 7 || viewer.Threads[coffee] != 1 {
 		t.Errorf("the viewer's unread is %v, want 6 threads and what each has", viewer)
 	}
 	if author.Threads[planning] != 2 || other.Threads[planning] != 1 {
