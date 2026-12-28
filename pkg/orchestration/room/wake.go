@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"google.golang.org/protobuf/proto"
 )
 
 // AgentHandle is the name a message mentions the agent by, whatever a room's
@@ -46,25 +48,65 @@ func isHandle(names []string, login string) bool {
 	return slices.Contains(names, login)
 }
 
-// wakes says whether a message calls for an answer from the room's agent. A
-// quiet message never does. ref is nil for a message that opens a thread.
-//
-//   - A message in a thread always does: the agent answers everything said in
-//     a thread, whether or not the message or the root mentions it.
-//   - A message that opens a thread does in ALL, does only when it mentions the
-//     agent in MENTION, and never in OFF.
-//   - In OFF the agent answers nothing at all, in threads too.
-//
-// A room's setting is unset (ALL) for rooms from before it; the SDK's client
-// gives a new room MENTION.
-func wakes(settings *RoomSettings, ref *ThreadRef, parts []*Part, quiet bool) bool {
-	mode := settings.GetAgentReplies()
-	switch {
-	case quiet || mode == AgentRepliesOff:
-		return false
-	case ref != nil:
-		return true
-	default:
-		return mode != AgentRepliesMention || mentionsAgent(settings, parts)
+// Defaults of a member's preferences: a message that opens a thread needs
+// its own mention, and a message in a thread does not.
+const (
+	defaultAutoMentionRoom   = false
+	defaultAutoMentionThread = true
+)
+
+// Preferences of a member of the room, with the defaults where they chose
+// nothing. A person who is no member, a guest, has the defaults.
+func preferencesOf(state *RoomState, login string) *MemberPreferences {
+	chosen := &MemberPreferences{}
+	for _, known := range state.GetPreferences() {
+		if login != "" && strings.EqualFold(known.Login, login) {
+			chosen = known
+		}
 	}
+	return &MemberPreferences{
+		Login:             login,
+		AutoMentionRoom:   proto.Bool(orDefault(chosen.AutoMentionRoom, defaultAutoMentionRoom)),
+		AutoMentionThread: proto.Bool(orDefault(chosen.AutoMentionThread, defaultAutoMentionThread)),
+	}
+}
+
+func orDefault(chosen *bool, fallback bool) bool {
+	if chosen == nil {
+		return fallback
+	}
+	return *chosen
+}
+
+// PreferencesOf is what a member chose for themselves in the room, with both
+// values set: the default where they chose nothing.
+func PreferencesOf(state *RoomState, login string) *MemberPreferences {
+	return preferencesOf(state, login)
+}
+
+// wakes says whether a message calls for an answer from the room's agent. The
+// rule is the same for every message and every way it comes in: the agent
+// answers a message that mentions it, explicitly (a Mention part or @agent) or
+// because its author's preference counts it as mentioning it. A quiet message
+// never calls for one. ref is nil for a message that opens a thread.
+//
+// The room's agent_replies decides whose messages count: OFF none, ALL the
+// messages of every member that open a thread (rooms from before the setting
+// behave so), MENTION only those whose author chose it. A message in a thread
+// counts when its author's thread preference is on, in ALL and MENTION alike.
+func wakes(settings *RoomSettings, prefs *MemberPreferences, ref *ThreadRef, parts []*Part, quiet bool) bool {
+	mode := settings.GetAgentReplies()
+	if quiet || mode == AgentRepliesOff {
+		return false
+	}
+	if prefs == nil {
+		prefs = preferencesOf(nil, "")
+	}
+	if mentionsAgent(settings, parts) {
+		return true
+	}
+	if ref == nil {
+		return mode != AgentRepliesMention || prefs.GetAutoMentionRoom()
+	}
+	return prefs.GetAutoMentionThread()
 }

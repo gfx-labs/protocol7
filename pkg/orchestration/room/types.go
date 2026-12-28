@@ -44,17 +44,19 @@ type (
 	PresentMember  = naviv1.PresentMember
 	ThreadActivity = naviv1.ThreadActivity
 
-	PostMessageRequest    = naviv1.PostMessageRequest
-	PostMessageResponse   = naviv1.PostMessageResponse
-	EditMessageRequest    = naviv1.EditMessageRequest
-	DeleteMessageRequest  = naviv1.DeleteMessageRequest
-	ForkThreadRequest     = naviv1.ForkThreadRequest
-	ForkThreadResponse    = naviv1.ForkThreadResponse
-	UpdateRoomRequest     = naviv1.UpdateRoomRequest
-	StopTurnRequest       = naviv1.StopTurnRequest
-	AddReactionRequest    = naviv1.AddReactionRequest
-	RemoveReactionRequest = naviv1.RemoveReactionRequest
-	MarkReadRequest       = naviv1.MarkReadRequest
+	PostMessageRequest          = naviv1.PostMessageRequest
+	PostMessageResponse         = naviv1.PostMessageResponse
+	EditMessageRequest          = naviv1.EditMessageRequest
+	DeleteMessageRequest        = naviv1.DeleteMessageRequest
+	ForkThreadRequest           = naviv1.ForkThreadRequest
+	ForkThreadResponse          = naviv1.ForkThreadResponse
+	UpdateRoomRequest           = naviv1.UpdateRoomRequest
+	StopTurnRequest             = naviv1.StopTurnRequest
+	AddReactionRequest          = naviv1.AddReactionRequest
+	RemoveReactionRequest       = naviv1.RemoveReactionRequest
+	MarkReadRequest             = naviv1.MarkReadRequest
+	SetMemberPreferencesRequest = naviv1.SetMemberPreferencesRequest
+	MemberPreferences           = naviv1.MemberPreferences
 )
 
 // When the agent answers, and what it is doing.
@@ -113,6 +115,9 @@ const (
 	// RemoveReactionRequest).
 	UpdateAddReaction    = "add-reaction"
 	UpdateRemoveReaction = "remove-reaction"
+	// UpdatePreferences changes the caller's preferences in the room. It takes
+	// a SetMemberPreferencesRequest and returns the member's MemberPreferences.
+	UpdatePreferences = "set-preferences"
 	// UpdateRead moves a member's read cursor. It takes a MarkReadRequest and
 	// returns the member's Unread in the room.
 	UpdateRead = "mark-read"
