@@ -48,24 +48,27 @@ This uses the NATS JetStream deployment that already carries session frames (`pk
 
 A message in the room opens a thread with that message as its root, in every setting. One rule says whether the agent answers a message, wherever the message comes from (navi or a gateway, since the room workflow applies it):
 
-> **A message in a thread is always answered.** A message that opens a thread is answered when it **mentions the agent**, or when the room answers all, unless the message is `quiet`.
+> The agent answers a message that **mentions it**, explicitly or through its author's auto-mention preference, unless the message is `quiet`.
 
-- **A message in a thread** (a reply, whoever posts it) calls for an answer whether or not it mentions the agent, and whether or not the root did. A thread is a conversation with the agent: there is no per-thread "brought in" state and no mention rule inside a thread. The turn is given the thread so far as context (see below).
-- **A message that opens a thread** counts when the room's `agent_replies` says so (table below). In `MENTION` it must mention the agent: a `Mention` part whose login is `agent` (or the room's `agent_handle`), or `@agent` in the markdown (not inside a longer name or an address). A top-level message without `@agent` gets no reply.
-- **Auto-mention preference.** A member may turn on `auto_mention_room` in a room (`MemberPreferences`, kept in the room workflow's state, `RoomState.preferences`, changed with the room update `set-preferences` (`SetMemberPreferencesRequest`) and read with `GetRoom`). While it is on, the member's messages that open a thread count as mentioning the agent, in a `MENTION` room. Default **off**. A member changes only their own, and only a member has any: a guest of a gateway has the default. The agent's reply and the log do not change: the toggle is not added to the message. `auto_mention_thread`, the toggle of messages in threads, is gone: it is not read, a request that sets it changes nothing, and `GetRoom` reports it as true (the field stays because a schema cannot drop a field in use).
-- **The room's `agent_replies`** (`RoomSettings`, for owners) says which messages that open a thread are answered:
+- **Explicit mention.** A `Mention` part whose login is `agent` (or the room's `agent_handle`), or `@agent` in the markdown (not inside a longer name or an address). It works whatever the preferences are.
+- **Auto-mention preference.** Each member has two toggles in each room (`MemberPreferences`), kept in the room workflow's state (`RoomState.preferences`), changed with the room update `set-preferences` (`SetMemberPreferences`) and read with `GetRoom` (`preferences`, both values set):
+  - `auto_mention_room`, for the member's messages that open a thread. Default **off**.
+  - `auto_mention_thread`, for the member's messages in a thread. Default **on**.
+
+  When the toggle that fits a message is on, the message counts as mentioning the agent. With the defaults, a message in the room needs `@agent` and a message in a thread is answered. The server applies it, not the page, so a post through a gateway behaves the same. Two members with different settings in one room get different behaviour: a message in a thread from a member who turned the thread toggle off is held as context, and gets no reply unless it mentions `@agent`. A member changes only their own, and only a member has any: a guest of a gateway has the defaults. The agent's reply and the log do not change: the toggle is not added to the message.
+- **The room's `agent_replies`** (`RoomSettings`, for owners) says whose messages the toggles are read for:
 
   | Setting | Messages that open a thread | Messages in a thread |
   |---|---|---|
-  | `MENTION` (the default of a new room) | those that mention the agent, or whose author has `auto_mention_room` on | every one |
-  | `ALL` (unset, so every room from before the setting) | every member's | every one |
+  | `MENTION` (the default of a new room) | the author's `auto_mention_room` | the author's `auto_mention_thread` |
+  | `ALL` (unset, so every room from before the setting) | count as mentioning, for every member | the author's `auto_mention_thread` |
   | `OFF` | none | none |
 
-  So a room from before the setting behaves as it did: every message is answered. `Client.Create` gives a room that has no setting `MENTION`. An update of the room's settings that leaves `agent_replies` unset leaves it as it was. An owner chooses `ALL` or `OFF` for a room.
-- A `quiet` message never calls for an answer, whatever it mentions (in Discord, a message that starts with a configured prefix, for example `//`).
-- A fork asks the agent again, as the forker's own gesture, and so does not depend on the setting, unless the room is `OFF`.
+  So a room from before the setting, whose members chose nothing, behaves as it did: every message is answered. `Client.Create` gives a room that has no setting `MENTION`. An update of the room's settings that leaves `agent_replies` unset leaves it as it was.
+- A `quiet` message never calls for an answer, whatever it mentions and whatever its author chose (in Discord, a message that starts with a configured prefix, for example `//`).
+- A fork asks the agent again, as the forker's own gesture, and so does not depend on the toggles, unless the room is `OFF`.
 
-A message that does not call for an answer is still in its thread. The thread's workflow keeps it, marked `Inbound.hold`, with the quiet messages, and the next turn is given it as context: `Turn.Messages` lists it in order with `Quiet` set (on the prompt's copy; the log keeps the message as it was), so `Asked` leaves it out and an app that shows quiet messages as context shows it too. This is how the agent that is woken by the first reply of a thread, whose root did not mention it, knows the root and what was said before. A thread keeps the root and its latest 200 held messages.
+A message that does not call for an answer is still in its thread. The thread's workflow keeps it, marked `Inbound.hold`, with the quiet messages, and the next turn is given it as context: `Turn.Messages` lists it in order with `Quiet` set (on the prompt's copy; the log keeps the message as it was), so `Asked` leaves it out and an app that shows quiet messages as context shows it too. This is how the agent that is woken by the first answered reply of a thread knows the root and what was said before. A thread keeps the root and its latest 200 held messages.
 
 Messages that call for an answer and arrive during a turn are answered together in the next turn, each with its author, so two people typing at once get one reply. The turn's identity is the first message that called for it.
 

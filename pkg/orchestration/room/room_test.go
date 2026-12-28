@@ -699,12 +699,12 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 		t.Errorf("a reader resumed after %d got %v, want %v", cursor, gotIDs, wantIDs)
 	}
 
-	// A room that is made with no setting answers a message that opens a thread
-	// only when it mentions the agent, explicitly or because its author's
-	// room preference counts it as mentioning it: a message without @agent gets
-	// no reply. A message in a thread is always answered, whether or not it
-	// mentions the agent and whether or not the root did, with the thread so far
-	// as context. Quiet opts a message out.
+	// A room that is made with no setting answers a message that mentions the
+	// agent, explicitly or because its author's preference counts it as
+	// mentioning it. By default a member's messages that open a thread need an
+	// @agent, and their messages in a thread do not. Two members with other
+	// settings in one room get other behaviour, the room applies them, and an
+	// explicit @agent works whatever the setting is. Quiet opts a message out.
 	mentioned, err := client.Create(t.Context(), &room.RoomState{
 		Project: "test", Name: "talk",
 		Settings: &room.RoomSettings{Models: []string{"room-model"}},
@@ -785,17 +785,17 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 		t.Errorf("a turn in the same conversation was told what it knew: %q", answered2)
 	}
 
-	// A member's preferences are their own: a person who is no member has none,
-	// a value the request leaves out stays, and the old preference for threads
-	// is not read: it is reported on and changes nothing, since every message in
-	// a thread is answered.
+	// Bob turns the toggle of threads off for himself. What he says in a thread
+	// is not answered, and is shown to the next turn as context. Alice's messages
+	// in the same thread still are. Only a member changes their own, a person who
+	// is no member has none, and a value the request leaves out stays.
 	setPreferences := func(login string, inRoom, inThread *bool) (*room.MemberPreferences, error) {
 		return client.SetPreferences(t.Context(), &room.SetMemberPreferencesRequest{Room: talk, Author: &room.Author{Login: login}, AutoMentionRoom: inRoom, AutoMentionThread: inThread})
 	}
 	off, on := proto.Bool(false), proto.Bool(true)
 	got, err := setPreferences("bob", nil, off)
-	if err != nil || !got.GetAutoMentionThread() || got.GetAutoMentionRoom() {
-		t.Fatalf("bob's preferences after setting the old thread preference off are %v, %v, want room off and thread still on", got, err)
+	if err != nil || got.GetAutoMentionThread() || got.GetAutoMentionRoom() {
+		t.Fatalf("bob's preferences after turning threads off are %v, %v, want room off and thread off", got, err)
 	}
 	if _, err := setPreferences("ghost", nil, off); err == nil {
 		t.Error("a person who is no member set preferences")
@@ -803,22 +803,21 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 	if got := room.PreferencesOf(index(), "alice"); !got.GetAutoMentionThread() || got.GetAutoMentionRoom() {
 		t.Errorf("alice's preferences are %v, want the defaults: bob changed his own", got)
 	}
-	// Each member's reply in the thread is answered, with no mention and
-	// whatever the member chose.
 	postParts(planning, "m4", "bob", false, text("talking to myself"))
-	contains(t, chat.reply(planning, 3), "bob: talking to myself")
-	chat.ended(planning, 3)
 	postParts(planning, "m5", "alice", false, text("agreed"))
-	contains(t, chat.reply(planning, 4), "alice: agreed")
-	chat.ended(planning, 4)
-	// A quiet message wakes no turn, whatever it mentions, and the next turn
-	// shows it as context.
+	contains(t, chat.reply(planning, 3), "(quiet) bob: talking to myself\nalice: agreed")
+	chat.ended(planning, 3)
+	// An explicit mention works with the toggle off. A quiet message wakes no
+	// turn, whatever it mentions, and the next turn shows it as context.
 	postParts(planning, "m6", "alice", true, text("@agent a note for later"))
 	summary := postParts(planning, "m7", "bob", false, text("@agent summarize"))
-	contains(t, chat.reply(planning, 5), "(quiet) alice: @agent a note for later\nbob: @agent summarize")
-	chat.ended(planning, 5)
-	if turns := chat.turnsEnded(planning); turns != 5 {
-		t.Errorf("%d turns ended in the thread, want 5: one for each of the five messages that were not quiet and were not the root", turns)
+	contains(t, chat.reply(planning, 4), "(quiet) alice: @agent a note for later\nbob: @agent summarize")
+	chat.ended(planning, 4)
+	if turns := chat.turnsEnded(planning); turns != 4 {
+		t.Errorf("%d turns ended in the thread, want 4: bob's message without a mention and the quiet one wake none", turns)
+	}
+	if got, err := setPreferences("bob", nil, on); err != nil || !got.GetAutoMentionThread() {
+		t.Fatalf("bob's preferences after turning threads on are %v, %v", got, err)
 	}
 
 	// A message with a mention part of the agent that opens a thread gets an
@@ -836,9 +835,8 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 	textual := postParts("", "m8b", "alice", false, text("could you look at this, @agent?"))
 	contains(t, chat.reply(textual.Thread, 1), "alice: could you look at this, @agent?")
 
-	// A message that mentions nobody opens a thread no turn answers. A reply in
-	// it is answered with the thread so far, the root, as context, and so is each
-	// one after.
+	// A message that mentions nobody opens a thread no turn answers. The first
+	// reply in it is answered with the root as context, and so is each one after.
 	lunch := postParts("", "m9", "alice", false, text("lunch?")).Thread
 	postParts(lunch, "m10", "bob", false, text("pizza"))
 	contains(t, chat.reply(lunch, 1), "(quiet) alice: lunch?", "bob: pizza")
@@ -885,7 +883,7 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 
 	// The room's index has what a timeline shows: replies, who spoke last, when,
 	// and what the agent does.
-	planned := settled(planning, func(ref *room.ThreadRef) bool { return ref.ReplyCount == 11 && ref.AgentState == room.AgentIdle })
+	planned := settled(planning, func(ref *room.ThreadRef) bool { return ref.ReplyCount == 10 && ref.AgentState == room.AgentIdle })
 	if !slices.Equal(planned.Participants, []string{"bob", "alice"}) || planned.LastReplyAt == nil {
 		t.Errorf("the thread's summary is %v, want bob and alice, the last to post first, and a last reply", planned)
 	}
@@ -942,10 +940,10 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 	_, viewer := room.View(indexed2, "vera")
 	_, author := room.View(indexed2, "alice")
 	_, other := room.View(indexed2, "bob")
-	// planning has 11 replies after its root: six of the members', one quiet,
-	// and five answers. A member has read as far as their last post in a thread,
+	// planning has 10 replies after its root: five of the members', one quiet,
+	// and four answers. A member has read as far as their last post in a thread,
 	// and in the timeline as far as the last thread they opened.
-	if viewer.Timeline != 6 || viewer.Threads[planning] != 11 || viewer.Threads[reviewing.Thread] != 1 || viewer.Threads[textual.Thread] != 1 || viewer.Threads[lunch] != 7 || viewer.Threads[coffee] != 1 {
+	if viewer.Timeline != 6 || viewer.Threads[planning] != 10 || viewer.Threads[reviewing.Thread] != 1 || viewer.Threads[textual.Thread] != 1 || viewer.Threads[lunch] != 7 || viewer.Threads[coffee] != 1 {
 		t.Errorf("the viewer's unread is %v, want 6 threads and what each has", viewer)
 	}
 	if author.Threads[planning] != 2 || other.Threads[planning] != 1 {
