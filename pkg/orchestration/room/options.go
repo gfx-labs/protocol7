@@ -100,6 +100,8 @@ type Thread struct {
 	credentials string
 	// holds counts the callers that keep the thread from continuing as new.
 	holds int
+	// local is what the app keeps with this run (SetLocal).
+	local any
 }
 
 // Room is the ID of the thread's room.
@@ -135,6 +137,16 @@ func (t *Thread) Session() *p7.Session {
 	}
 	return t.run.session
 }
+
+// SetLocal keeps a value of the app with this run of the thread, and Local
+// returns it. The app's Tools makes it, and its Report and other hooks of the
+// same run read it: the state of the tools, such as the chats they started. A
+// run that continues as new, or replays, makes it again, and nothing else
+// keeps it.
+func (t *Thread) SetLocal(value any) { t.local = value }
+
+// Local is what SetLocal kept, or nil.
+func (t *Thread) Local() any { return t.local }
 
 // Say posts a message of the agent in the thread now, in the middle of a turn:
 // a question for a person, or a notice that the turn's reply does not carry.
