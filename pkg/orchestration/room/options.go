@@ -86,8 +86,10 @@ type Thread struct {
 	// run is the workflow run that serves the thread. Nil for a Thread that no
 	// run made, which has no session and holds nothing.
 	run *threadRun
-	// author is who the running turn works for, nil between turns.
-	author *Author
+	// author is who the running turn works for, nil between turns, and
+	// authors are all of the people whose messages the turn answers.
+	author  *Author
+	authors []*Author
 	// known are the people that this run has answered, by login, with what
 	// navi said of them (the Admin flag). A message that someone else wrote on
 	// a member's behalf (Notify, a Notice) is answered with the identity the
@@ -138,6 +140,12 @@ func (t *Thread) State() *ThreadState { return t.state }
 // does (who asked, whose name goes on a pull request, who is answered). It is
 // nil between turns.
 func (t *Thread) Author() *Author { return t.author }
+
+// Authors are all of the people whose messages the running turn answers,
+// the first being Author. Messages that arrive together are answered by one
+// turn, so a tool that asks for more than one person's authority asks about
+// all of them. Empty between turns.
+func (t *Thread) Authors() []*Author { return t.authors }
 
 // Session is the thread's open session, or nil while it has none: before the
 // first turn opens it, and after it was closed for idleness. A tool reads it

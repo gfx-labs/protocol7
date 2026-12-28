@@ -333,7 +333,18 @@ func (t *threadRun) answer(ctx workflow.Context) {
 	who := t.identity(lead)
 	t.view.remember(who)
 	t.view.author, t.view.models, t.view.credentials = who, slices.Clone(lead.Models), lead.Credentials
-	defer func() { t.view.author = nil }()
+	t.view.authors = nil
+	for _, queued := range queue {
+		if !calls(queued) {
+			continue
+		}
+		if asked := t.identity(queued); !slices.ContainsFunc(t.view.authors, func(known *Author) bool {
+			return known.GetLogin() == asked.GetLogin() && known.GetName() == asked.GetName() && known.GetKind() == asked.GetKind()
+		}) {
+			t.view.authors = append(t.view.authors, asked)
+		}
+	}
+	defer func() { t.view.author, t.view.authors = nil, nil }()
 	state.Turns++
 	turnID := fmt.Sprintf("%s-%d", state.Id, state.Turns)
 	state.CurrentTurn, state.Credentials, state.Status = turnID, lead.Credentials, StatusRunning
