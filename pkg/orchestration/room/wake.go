@@ -48,12 +48,12 @@ func isHandle(names []string, login string) bool {
 	return slices.Contains(names, login)
 }
 
-// Defaults of a member's preferences: a message that opens a thread needs
-// its own mention, and a message in a thread does not.
-const (
-	defaultAutoMentionRoom   = false
-	defaultAutoMentionThread = true
-)
+// Default of a member's preference: a message that opens a thread needs its
+// own mention. There is no preference for a message in a thread: the agent
+// answers every one (see wakes), so auto_mention_thread is not read and a
+// request that sets it changes nothing. The field stays, always reported as
+// true, because a schema cannot drop a field in use.
+const defaultAutoMentionRoom = false
 
 // Preferences of a member of the room, with the defaults where they chose
 // nothing. A person who is no member, a guest, has the defaults.
@@ -67,7 +67,7 @@ func preferencesOf(state *RoomState, login string) *MemberPreferences {
 	return &MemberPreferences{
 		Login:             login,
 		AutoMentionRoom:   proto.Bool(orDefault(chosen.AutoMentionRoom, defaultAutoMentionRoom)),
-		AutoMentionThread: proto.Bool(orDefault(chosen.AutoMentionThread, defaultAutoMentionThread)),
+		AutoMentionThread: proto.Bool(true),
 	}
 }
 
@@ -85,28 +85,27 @@ func PreferencesOf(state *RoomState, login string) *MemberPreferences {
 }
 
 // wakes says whether a message calls for an answer from the room's agent. The
-// rule is the same for every message and every way it comes in: the agent
-// answers a message that mentions it, explicitly (a Mention part or @agent) or
-// because its author's preference counts it as mentioning it. A quiet message
-// never calls for one. ref is nil for a message that opens a thread.
+// rule is the same for every message and every way it comes in. A quiet message
+// never calls for one, and nothing does in a room whose agent_replies is OFF.
+// ref is nil for a message that opens a thread.
 //
-// The room's agent_replies decides whose messages count: OFF none, ALL the
-// messages of every member that open a thread (rooms from before the setting
-// behave so), MENTION only those whose author chose it. A message in a thread
-// counts when its author's thread preference is on, in ALL and MENTION alike.
+// A message in a thread always does, whether or not it mentions the agent and
+// whether or not the root did: a thread is a conversation with the agent, and
+// what was said in it before is the context of its answer. A message that opens
+// a thread does when agent_replies is ALL (rooms from before the setting behave
+// so), and in MENTION (the default of a new room) when it mentions the agent,
+// explicitly (a Mention part or @agent) or because its author's auto_mention_room
+// preference counts it as mentioning it.
 func wakes(settings *RoomSettings, prefs *MemberPreferences, ref *ThreadRef, parts []*Part, quiet bool) bool {
 	mode := settings.GetAgentReplies()
 	if quiet || mode == AgentRepliesOff {
 		return false
 	}
+	if ref != nil {
+		return true
+	}
 	if prefs == nil {
 		prefs = preferencesOf(nil, "")
 	}
-	if mentionsAgent(settings, parts) {
-		return true
-	}
-	if ref == nil {
-		return mode != AgentRepliesMention || prefs.GetAutoMentionRoom()
-	}
-	return prefs.GetAutoMentionThread()
+	return mode != AgentRepliesMention || prefs.GetAutoMentionRoom() || mentionsAgent(settings, parts)
 }

@@ -79,10 +79,12 @@ func (Role) EnumDescriptor() ([]byte, []int) {
 	return file_navi_v1_room_proto_rawDescGZIP(), []int{0}
 }
 
-// AgentReplies is the room's rule for when the agent answers. A message
-// calls for an answer when it mentions the agent, or when its author's
-// auto-mention preference counts it as mentioning it (MemberPreferences), and
-// is not quiet. The setting changes who is counted.
+// AgentReplies is the room's rule for when the agent answers a message that
+// opens a thread. A message in a thread is always answered, whatever the
+// setting but OFF, and whether or not it mentions the agent. A message that
+// opens a thread calls for an answer when it mentions the agent, or when its
+// author's auto_mention_room preference counts it as mentioning it
+// (MemberPreferences), and is not quiet. The setting changes who is counted.
 type AgentReplies int32
 
 const (
@@ -90,10 +92,10 @@ const (
 	// room that is created without a setting gets MENTION.
 	AgentReplies_AGENT_REPLIES_UNSPECIFIED AgentReplies = 0
 	// AGENT_REPLIES_ALL: every member's messages that open a thread count as
-	// mentioning the agent. In threads each member's own preference decides.
+	// mentioning the agent.
 	AgentReplies_AGENT_REPLIES_ALL AgentReplies = 1
-	// AGENT_REPLIES_MENTION: each member's own preferences decide, for messages
-	// that open a thread and for messages in threads.
+	// AGENT_REPLIES_MENTION: a message that opens a thread is answered only when
+	// it mentions the agent, or its author's auto_mention_room is on.
 	AgentReplies_AGENT_REPLIES_MENTION AgentReplies = 2
 	// AGENT_REPLIES_OFF: the agent answers nothing.
 	AgentReplies_AGENT_REPLIES_OFF AgentReplies = 3
@@ -505,8 +507,9 @@ type MemberPreferences struct {
 	// auto_mention_room makes the member's messages that open a thread count as
 	// mentioning the agent. Unset is false.
 	AutoMentionRoom *bool `protobuf:"varint,2,opt,name=auto_mention_room,json=autoMentionRoom,proto3,oneof" json:"auto_mention_room,omitempty"`
-	// auto_mention_thread does so for the member's messages in threads. Unset
-	// is true.
+	// auto_mention_thread is not read: the agent answers every message in a
+	// thread. It is always reported as true, and the field stays because a schema
+	// cannot drop a field in use.
 	AutoMentionThread *bool `protobuf:"varint,3,opt,name=auto_mention_thread,json=autoMentionThread,proto3,oneof" json:"auto_mention_thread,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
@@ -4863,6 +4866,7 @@ type SetMemberPreferencesRequest struct {
 	Room    string                 `protobuf:"bytes,2,opt,name=room,proto3" json:"room,omitempty"`
 	// auto_mention_room and auto_mention_thread change the caller's preference
 	// when they are set, and leave it when they are not.
+	// auto_mention_thread is not read and changes nothing.
 	AutoMentionRoom   *bool `protobuf:"varint,3,opt,name=auto_mention_room,json=autoMentionRoom,proto3,oneof" json:"auto_mention_room,omitempty"`
 	AutoMentionThread *bool `protobuf:"varint,4,opt,name=auto_mention_thread,json=autoMentionThread,proto3,oneof" json:"auto_mention_thread,omitempty"`
 	// author is set by navi to the caller. Only a member has preferences.
