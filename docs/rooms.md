@@ -83,6 +83,7 @@ The first proposal said that a message to a thread whose session was closed reop
 The tools of a thread's session (`Options.Tools`) run in the thread's workflow, so they reach the thread through `room.Thread`. It is the same value for the whole run, so a tool made once reads it at each call:
 
 - `ID`, `Room` and `Project`: stable, so a tool can name a workspace, a branch or a pull request after the thread.
+- `Authors`: everyone whose messages the running turn answers (messages that arrive together get one turn), for a tool that asks for the authority of all of them.
 - `Author`: who the running turn works for, the author of the first message that called for it (with the `Admin` flag navi set), or the member that a `Notify` message is on behalf of. Nil between turns. It is how a tool says who asked, and whom it answers.
 - `Session`: the thread's open session, which is another one after an idle close, so a tool reads it at the call.
 - `Say`: a message of the agent in the thread now, in the middle of a turn, such as a question for the author. The turn's own reply is posted as before.

@@ -34,6 +34,7 @@ type hooks struct {
 	// seen is what the app's tool read in a turn.
 	author  string
 	admin   bool
+	authors []string
 	session string
 	local   any
 	// prompts are the text and the identity of each turn.
@@ -83,6 +84,9 @@ func threadEnvironment(t *testing.T, onReport func(workflow.Context, *room.Threa
 					seen.mu.Lock()
 					defer seen.mu.Unlock()
 					seen.author, seen.admin = thread.Author().GetLogin(), thread.Author().GetAdmin()
+					for _, author := range thread.Authors() {
+						seen.authors = append(seen.authors, author.GetLogin())
+					}
 					seen.session = thread.Session().ID
 					seen.local = thread.Local()
 					return p7.TextResult("looked"), nil
@@ -124,9 +128,10 @@ func threadEnvironment(t *testing.T, onReport func(workflow.Context, *room.Threa
 func threadWith(text string) *room.ThreadState {
 	alice := &room.Author{Kind: room.AuthorHuman, Login: "alice", Name: "Alice", Admin: true}
 	message := &room.RoomMessage{Id: "m1", Room: "r", Thread: "t1", Author: alice, Parts: room.Text(text), Time: timestamppb.Now()}
+	bob := &room.RoomMessage{Id: "m2", Room: "r", Thread: "t1", Author: &room.Author{Kind: room.AuthorHuman, Login: "bob", Name: "Bob"}, Parts: room.Text("me too"), Time: timestamppb.Now()}
 	return &room.ThreadState{
 		Room: "r", Id: "t1", Project: "p", Root: "m1", Status: room.StatusIdle, LastActive: timestamppb.Now(),
-		Queue: []*room.Inbound{{Message: message, OnBehalfOf: "alice"}},
+		Queue: []*room.Inbound{{Message: message, OnBehalfOf: "alice"}, {Message: bob, OnBehalfOf: "bob"}},
 	}
 }
 
@@ -174,12 +179,13 @@ func TestAThreadsHooksInARealRun(t *testing.T) {
 	seen.mu.Lock()
 	defer seen.mu.Unlock()
 	require.Equal(t, "alice", seen.author)
+	require.Equal(t, []string{"alice", "bob"}, seen.authors, "a turn that answers two people says so")
 	require.True(t, seen.admin, "the author keeps navi's admin flag")
 	require.Equal(t, seen.sessionID, seen.session)
 	require.Equal(t, "kept by the tools", seen.local)
 	require.Nil(t, seen.betweenTurns, "no turn runs when the report comes")
 	require.Len(t, seen.prompts, 2, "the report's message is answered by a turn of its own")
-	require.Equal(t, "Alice: please wait", seen.prompts[0])
+	require.Equal(t, "Alice: please wait\nBob: me too", seen.prompts[0])
 	require.Equal(t, "sub-chat: child c9 is done", seen.prompts[1])
 	require.Equal(t, "alice", seen.identities[1].GetLogin())
 	require.True(t, seen.identities[1].GetAdmin(), "the notice is on behalf of the member as the thread knew them")
