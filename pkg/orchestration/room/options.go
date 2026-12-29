@@ -68,6 +68,12 @@ type Options struct {
 	ProgressInterval time.Duration
 	// Agent is the name shown on the agent's messages.
 	Agent string
+	// CutRetries are the waits before each new prompt of a turn that lost its
+	// model connection (the harness stopped with a network or overload
+	// failure). The prompt goes to the same session. Nil is DefaultCutRetries
+	// and an empty slice retries nothing. When the last retry fails too, the
+	// thread says CutOffText and the turn is failed.
+	CutRetries []time.Duration
 	// Activities are the app's own activities, by name, for its tools and
 	// prompt. Register registers them with the room's.
 	Activities map[string]any
