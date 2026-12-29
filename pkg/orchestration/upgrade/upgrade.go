@@ -45,3 +45,22 @@ func ContinueAsNew(ctx workflow.Context, name string, args ...any) error {
 		InitialVersioningBehavior: workflow.ContinueAsNewVersioningBehaviorAutoUpgrade,
 	}, name, args...)
 }
+
+// Takes is true when the run takes the change at this key. A long-lived
+// workflow that checks a change more than once, at every turn, asks with the
+// key of the turn.
+//
+// workflow.GetVersion keeps its answer per change ID for the whole run. A
+// turn that replays from before the change finds no marker and gets
+// workflow.DefaultVersion, and every later turn of the run would get the same
+// answer from the cache, live ones too: a run that was going when the change
+// was deployed would not take it until it continued as new. So a key whose
+// run's answer is the default asks again with a change ID of its own
+// (change/key): a turn of an old history finds no marker of its own and takes
+// the old path, and a live one records one and takes the new.
+func Takes(ctx workflow.Context, change, key string) bool {
+	if workflow.GetVersion(ctx, change, workflow.DefaultVersion, 1) != workflow.DefaultVersion {
+		return true
+	}
+	return key != "" && workflow.GetVersion(ctx, change+"/"+key, workflow.DefaultVersion, 1) != workflow.DefaultVersion
+}

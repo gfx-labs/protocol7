@@ -191,7 +191,7 @@ func run(ctx workflow.Context, state State) (*Report, error) {
 			break
 		}
 		waiting := func() bool { return state.Closing || (len(state.Pending) > 0 && !state.childPaused) }
-		if workflow.GetVersion(ctx, versionUpgradeWake, workflow.DefaultVersion, 1) >= 1 {
+		if upgrade.Takes(ctx, versionUpgradeWake, turnKey(&state)) {
 			woken, err := workflow.AwaitWithTimeout(ctx, upgradeWake, waiting)
 			if err != nil || state.Closing {
 				break
@@ -214,7 +214,7 @@ func run(ctx workflow.Context, state State) (*Report, error) {
 			turnCtx, cancel = workflow.WithCancel(ctx)
 			cancelTurn = cancel
 		}
-		if state.Request.Parent != "" && workflow.GetVersion(ctx, "subchat-guidance", workflow.DefaultVersion, 1) >= 1 {
+		if state.Request.Parent != "" && upgrade.Takes(ctx, "subchat-guidance", turnKey(&state)) {
 			report(turnCtx, state, &Report{ChatId: state.Request.Id, Message: message.Id, Started: true})
 		}
 		if message.From != nil {
@@ -249,7 +249,7 @@ func run(ctx workflow.Context, state State) (*Report, error) {
 			state.Briefed = true
 			keepExchange(&state, message, turn)
 			state.LastStop, state.Error = turn.StopReason, ""
-			if turn.StopReason == p7.StopFailed && workflow.GetVersion(ctx, "chat-failed-turn", workflow.DefaultVersion, 1) >= 1 {
+			if turn.StopReason == p7.StopFailed && upgrade.Takes(ctx, "chat-failed-turn", turnKey(&state)) {
 				state.Error = failedTurnError(turn)
 			}
 			if outcome.GaveUp {
@@ -266,7 +266,7 @@ func run(ctx workflow.Context, state State) (*Report, error) {
 		if state.Request.Escalation != nil && state.Request.Parent != "" && message.From == nil {
 			state.Attention = true
 		}
-		modernChild := state.Request.Parent != "" && workflow.GetVersion(ctx, versionSubchatLifecycle, workflow.DefaultVersion, 1) >= 1
+		modernChild := state.Request.Parent != "" && upgrade.Takes(ctx, versionSubchatLifecycle, turnKey(&state))
 		if modernChild && state.LastStop == p7.StopCancelled && !state.Closing && (len(state.Pending) == 0 || state.childPaused) {
 			state.Attention = true
 		}

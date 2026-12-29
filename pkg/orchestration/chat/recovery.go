@@ -2,13 +2,19 @@ package chat
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/gfx-labs/protocol7/pkg/orchestration/upgrade"
 	"github.com/gfx-labs/protocol7/pkg/p7"
 )
+
+// turnKey is the key of the chat's current turn for upgrade.Takes: a change
+// that the chat checks at every turn is asked once for each.
+func turnKey(state *State) string { return strconv.Itoa(int(state.Turns)) }
 
 // A harness error is a completed activity, not a successful model turn.
 // Keep the provider's diagnostics visible to the person and the chat's owner.
@@ -65,7 +71,7 @@ type turnOutcome struct {
 // up to len(resumeDelays) times. A turn that ctx's cancellation ended, which
 // is what a person's stop and a close do, is never resumed.
 func runTurn(ctx workflow.Context, state *State, message *Message, prompt p7.TextPrompt) (turnOutcome, error) {
-	resume := workflow.GetVersion(ctx, versionTurnResume, workflow.DefaultVersion, 1) >= 1
+	resume := upgrade.Takes(ctx, versionTurnResume, turnKey(state))
 	state.Resumes = 0
 	original := prompt
 	for {

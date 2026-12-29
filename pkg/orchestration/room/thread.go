@@ -387,7 +387,7 @@ func (t *threadRun) answer(ctx workflow.Context) {
 		messages = append(messages, message)
 		ids = append(ids, queued.Message.Id)
 	}
-	reporting := workflow.GetVersion(ctx, "thread-activity", workflow.DefaultVersion, 1) != workflow.DefaultVersion
+	reporting := turnVersion(ctx, "thread-activity", turnID)
 	if reporting {
 		t.report(ctx, &ThreadActivity{Thread: state.Id, State: AgentWorking})
 	}
@@ -495,7 +495,7 @@ func (t *threadRun) runTurn(turnCtx, ctx workflow.Context, turnID string, lead *
 	turn, request, err := t.promptOnce(turnCtx, ctx, turnID, lead, messages)
 	// A thread that ran this turn before the change ended it as it came, and
 	// replays so.
-	t.cutAware = workflow.GetVersion(ctx, "turn-cut-off", workflow.DefaultVersion, 1) != workflow.DefaultVersion
+	t.cutAware = turnVersion(ctx, "turn-cut-off", turnID)
 	if !t.cutAware {
 		return turn, err
 	}
@@ -683,4 +683,10 @@ func onReceive[T any](ctx workflow.Context, selector workflow.Selector, ch workf
 		channel.Receive(ctx, &value)
 		fn(value)
 	})
+}
+
+// turnVersion is true when the turn runs the change: a thread checks a change
+// at every turn, so it asks with the turn's ID (see upgrade.Takes).
+func turnVersion(ctx workflow.Context, change, turnID string) bool {
+	return upgrade.Takes(ctx, change, turnID)
 }

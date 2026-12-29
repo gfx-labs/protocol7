@@ -83,3 +83,28 @@ func TestThreadHistoryBeforeCutOffReplays(t *testing.T) {
 	replayer.RegisterWorkflowWithOptions(room.NewThread(options), workflow.RegisterOptions{Name: room.ThreadWorkflowName})
 	require.NoError(t, replayer.ReplayWorkflowHistoryFromJSONFile(nil, "testdata/thread-before-cut-off.json"))
 }
+
+// The history of a thread whose first turn ran on a worker from before a cut
+// turn was prompted again (protocol7 b127c99) and whose second turn was cut off
+// and prompted again by the code as it is, replays on the workflow as it is.
+// The first turn records no workflow.GetVersion(turn-cut-off), so the run's
+// answer for that ID is workflow.DefaultVersion for the whole run, and the
+// second turn records a marker for its own ID (turn-cut-off/<turn>). A workflow
+// that asked only the one ID would not find the second turn's marker. It was
+// recorded on a Temporal dev server with the first turn on a worker built from a
+// git worktree of b127c99 and the second on one built from this change.
+func TestThreadHistoryCutOffAfterAnOldTurnReplays(t *testing.T) {
+	options := room.Options{
+		Log:    room.NewLog(nil),
+		Frames: noFrames{},
+		Prompt: func(workflow.Context, *room.Turn) (room.Prompt, error) { return room.Prompt{Text: "x"}, nil },
+		Session: func(*room.Thread) p7.SessionSpec {
+			return p7.SessionSpec{Placement: p7.Placement{Backend: p7.BackendHost, Host: "rec"}}
+		},
+		CutRetries: []time.Duration{100 * time.Millisecond, 100 * time.Millisecond},
+	}
+	replayer, err := worker.NewWorkflowReplayerWithOptions(worker.WorkflowReplayerOptions{DataConverter: p7.DataConverter()})
+	require.NoError(t, err)
+	replayer.RegisterWorkflowWithOptions(room.NewThread(options), workflow.RegisterOptions{Name: room.ThreadWorkflowName})
+	require.NoError(t, replayer.ReplayWorkflowHistoryFromJSONFile(nil, "testdata/thread-cut-off-after-old-turn.json"))
+}

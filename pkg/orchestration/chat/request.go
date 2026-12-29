@@ -14,6 +14,7 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/gfx-labs/protocol7/pkg/domain/navi"
+	"github.com/gfx-labs/protocol7/pkg/orchestration/upgrade"
 	"github.com/gfx-labs/protocol7/pkg/p7"
 	"github.com/gfx-labs/protocol7/pkg/support/prompt"
 )
@@ -510,7 +511,7 @@ func requestTurnEnded(ctx workflow.Context, state *State, stopped bool) {
 	if state.Request.ProjectRequest == nil || state.Closing || stopped {
 		return
 	}
-	if workflow.GetVersion(ctx, versionProjectRequest, workflow.DefaultVersion, 1) < 1 {
+	if !upgrade.Takes(ctx, versionProjectRequest, turnKey(state)) {
 		return
 	}
 	var last *ProjectReply
