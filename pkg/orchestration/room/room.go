@@ -16,7 +16,6 @@ import (
 
 	"github.com/gfx-labs/protocol7/pkg/orchestration/upgrade"
 	"github.com/gfx-labs/protocol7/pkg/support/ids"
-	"github.com/gfx-labs/protocol7/pkg/support/prompt"
 	naviv1 "github.com/gfx-labs/protocol7/pkg/transport/naviapi/navi/v1"
 )
 
@@ -383,7 +382,7 @@ func (r *roomRun) openThread(ctx workflow.Context, ref *ThreadRef, messages []*R
 		}
 	}
 	if len(messages) > 0 {
-		ref.Title = prompt.Truncate(strings.Join(strings.Fields(Plain(messages[0])), " "), titleLength)
+		ref.Title = ThreadTitle(Plain(messages[0]), titleLength)
 		ref.Author = first(messages[0].GetAuthor().GetLogin(), messages[0].GetAuthor().GetName())
 		for _, external := range messages[0].GetExternal() {
 			ref.External = append(ref.External, proto.Clone(external).(*naviv1.ExternalRef))
