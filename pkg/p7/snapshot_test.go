@@ -328,7 +328,7 @@ func TestASessionContinuesOnAnotherWorkerFromItsSnapshot(t *testing.T) {
 
 // slowSnapshotWorkflow opens a session, waits for "turn", runs one turn,
 // waits for "close" and closes. Splitting open and turn lets the test apply
-// S3 write latency only to the turn's snapshot, where the 10s heartbeat
+// S3 write latency only to the turn's snapshot, where the 30s heartbeat
 // timeout is enforced.
 func slowSnapshotWorkflow(ctx workflow.Context, host string) error {
 	stage := "opening"
@@ -350,11 +350,11 @@ func slowSnapshotWorkflow(ctx workflow.Context, host string) error {
 }
 
 // A snapshot that takes longer than the turn activity's heartbeat timeout of
-// ten seconds does not fail the attempt: the activity heartbeats while the
+// 30 seconds does not fail the attempt: the activity heartbeats while the
 // snapshot is written, so the turn runs once.
 func TestASlowSnapshotDoesNotTimeOutTheTurn(t *testing.T) {
 	if testing.Short() {
-		t.Skip("takes about 12 seconds")
+		t.Skip("takes about 35 seconds")
 	}
 	stack := startSnapshotStack(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
@@ -382,9 +382,9 @@ func TestASlowSnapshotDoesNotTimeOutTheTurn(t *testing.T) {
 	}
 	waitStage("opened")
 
-	// Five writes make a snapshot, so 2.3s per write takes ~11.5s (> 10s
+	// Five writes make a snapshot, so 6.5s per write takes ~32.5s (> 30s
 	// HeartbeatTimeout on ActivityRunTurn).
-	stack.s3.WriteDelay.Store(int64(2300 * time.Millisecond))
+	stack.s3.WriteDelay.Store(int64(6500 * time.Millisecond))
 	t.Cleanup(func() { stack.s3.WriteDelay.Store(0) })
 	turnStart := time.Now()
 	if err := stack.temporal.SignalWorkflow(ctx, run.GetID(), "", "turn", nil); err != nil {
@@ -400,8 +400,8 @@ func TestASlowSnapshotDoesNotTimeOutTheTurn(t *testing.T) {
 	if err := run.Get(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
-	if turnElapsed < 10*time.Second {
-		t.Errorf("turn took %s, want longer than the 10s heartbeat timeout", turnElapsed)
+	if turnElapsed < 30*time.Second {
+		t.Errorf("turn took %s, want longer than the 30s heartbeat timeout", turnElapsed)
 	}
 	started := 0
 	history := stack.temporal.GetWorkflowHistory(ctx, run.GetID(), "", false, enumspb.HISTORY_EVENT_FILTER_TYPE_ALL_EVENT)
