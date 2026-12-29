@@ -86,6 +86,9 @@ func New(config Config, temporalClient client.Client, sessions *Sessions, logger
 		// Time for a running turn's activity to detach and report it, so
 		// the turn is picked up again without waiting for a heartbeat timeout.
 		WorkerStopTimeout: 10 * time.Second,
+		// A cancel request reaches a running turn in the answer to a
+		// heartbeat, so a cancelled turn stops within about this long.
+		MaxHeartbeatThrottleInterval: 8 * time.Second,
 	})
 	sessions.Register(temporalWorker)
 	return &Worker{taskQueue: taskQueue, worker: temporalWorker, logger: logger, sessions: sessions, session: config.Session, snapshots: snapshots}, nil

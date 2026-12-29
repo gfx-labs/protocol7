@@ -402,10 +402,11 @@ func PromptTextFuture(ctx workflow.Context, session *Session, prompt TextPrompt)
 	options := workflow.ActivityOptions{
 		TaskQueue:           session.TaskQueue,
 		StartToCloseTimeout: timeout,
-		// A cancel request reaches a running activity in the answer to a
-		// heartbeat, and the SDK sends one at most every 0.8 of this. A
-		// cancelled turn therefore stops within about eight seconds.
-		HeartbeatTimeout: 10 * time.Second,
+		// The core worker sends a heartbeat every 8 seconds
+		// (MaxHeartbeatThrottleInterval), which is also how soon a cancel
+		// reaches the turn. The rest is room for a stall of the Temporal
+		// server, which otherwise times out every running turn at once.
+		HeartbeatTimeout: 30 * time.Second,
 		// A cancelled turn still ends with a result. Wait for it.
 		WaitForCancellation: true,
 		RetryPolicy:         retry,
