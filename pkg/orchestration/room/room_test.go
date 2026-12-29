@@ -60,6 +60,8 @@ type roomAgent struct {
 	gate  string
 	model string
 	mu    sync.Mutex
+	// cutOnce is set when a "cut:once" prompt has been cut.
+	cutOnce bool
 	// cancelled ends a turn that stalls.
 	cancelled chan struct{}
 }
@@ -90,6 +92,25 @@ func (a *roomAgent) Prompt(ctx context.Context, request acp.PromptRequest) (acp.
 	text := blocks[len(blocks)-1]
 	if strings.HasSuffix(text, ": progress") {
 		return a.writeSlowly(ctx, request.SessionId)
+	}
+	if strings.Contains(text, "cut:") {
+		// The model connection drops in the middle of the turn, as it does
+		// when PDP restarts: after some text, the harness ends the prompt with
+		// the typed stop towa gives. "cut:once" does it for the first prompt
+		// only.
+		a.mu.Lock()
+		cut := strings.Contains(text, "cut:always") || !a.cutOnce
+		a.cutOnce = true
+		a.mu.Unlock()
+		if cut {
+			if err := a.chunk(ctx, request.SessionId, "Layout problem; let me look at the shot."); err != nil {
+				return acp.PromptResponse{}, err
+			}
+			return acp.PromptResponse{}, acp.NewInternalError(map[string]any{
+				"error": "read stream: connection reset by peer",
+				"towa":  map[string]any{"stop": map[string]any{"kind": "network", "message": "read stream: connection reset by peer"}},
+			})
+		}
 	}
 	if strings.Contains(text, "explode") {
 		return acp.PromptResponse{}, acp.NewInternalError(map[string]any{"error": "the script says so"})
@@ -127,14 +148,17 @@ func holdName(text string) string {
 	return name
 }
 
+// chunk sends some of the agent's text.
+func (a *roomAgent) chunk(ctx context.Context, id acp.SessionId, text string) error {
+	return a.Connection.SessionUpdate(ctx, acp.SessionNotification{SessionId: id, Update: acp.SessionUpdate{
+		AgentMessageChunk: &acp.SessionUpdateAgentMessageChunk{Content: acp.ContentBlock{Text: &acp.ContentBlockText{Type: "text", Text: text}}},
+	}})
+}
+
 // writeSlowly answers with some text, a tool call, a pause and more text, so
 // that the room sees a turn in progress.
 func (a *roomAgent) writeSlowly(ctx context.Context, id acp.SessionId) (acp.PromptResponse, error) {
-	chunk := func(text string) error {
-		return a.Connection.SessionUpdate(ctx, acp.SessionNotification{SessionId: id, Update: acp.SessionUpdate{
-			AgentMessageChunk: &acp.SessionUpdateAgentMessageChunk{Content: acp.ContentBlock{Text: &acp.ContentBlockText{Type: "text", Text: text}}},
-		}})
-	}
+	chunk := func(text string) error { return a.chunk(ctx, id, text) }
 	if err := chunk("working"); err != nil {
 		return acp.PromptResponse{}, err
 	}
@@ -324,6 +348,7 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 		Frames:           frames,
 		ProgressInterval: 200 * time.Millisecond,
 		Agent:            "agent",
+		CutRetries:       []time.Duration{100 * time.Millisecond, 100 * time.Millisecond},
 		Session: func(*room.Thread) p7.SessionSpec {
 			return p7.SessionSpec{Placement: p7.Placement{Backend: p7.BackendHost, Host: host}}
 		},
@@ -838,6 +863,36 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 	textual := postParts("", "m8b", "alice", false, text("could you look at this, @agent?"))
 	contains(t, chat.reply(textual.Thread, 1), "alice: could you look at this, @agent?")
 
+	// A turn that loses its model connection in the middle is prompted again in
+	// the same session, and the reply is the answer of the new prompt: the
+	// text from before the cut is not posted.
+	cutOnce := postParts("", "m8c", "alice", false, mention("agent"), text("cut:once")).Thread
+	contains(t, chat.reply(cutOnce, 1), "cut:once")
+	chat.ended(cutOnce, 1)
+	settled(cutOnce, func(ref *room.ThreadRef) bool { return ref.AgentState == room.AgentIdle && ref.ReplyCount == 1 })
+	for _, event := range chat.all() {
+		if message := event.GetMessagePosted(); event.Thread == cutOnce && message != nil && strings.Contains(room.Plain(message), "Layout problem") {
+			t.Errorf("the text from before the cut was posted: %q", room.Plain(message))
+		}
+		if ended := event.GetTurnEnded(); event.Thread == cutOnce && ended != nil && ended.Error != "" {
+			t.Errorf("the turn that was prompted again ended with %q", ended.Error)
+		}
+	}
+	// One that is cut every time says so and is failed, not idle, and posts
+	// none of its text.
+	cutAlways := postParts("", "m8d", "alice", false, mention("agent"), text("cut:always")).Thread
+	chat.ended(cutAlways, 1)
+	settled(cutAlways, func(ref *room.ThreadRef) bool { return ref.AgentState == room.AgentFailed })
+	contains(t, chat.reply(cutAlways, 1), room.CutOffText)
+	for _, event := range chat.all() {
+		if message := event.GetMessagePosted(); event.Thread == cutAlways && message != nil && message.Author.Kind == room.AuthorAgent && room.Plain(message) != room.CutOffText {
+			t.Errorf("the thread of a cut turn holds %q", room.Plain(message))
+		}
+		if ended := event.GetTurnEnded(); event.Thread == cutAlways && ended != nil && (ended.StopReason != p7.StopFailed || ended.Error != room.CutOffText) {
+			t.Errorf("the turn that was cut ended as %q with %q", ended.StopReason, ended.Error)
+		}
+	}
+
 	// A message that mentions nobody opens a thread no turn answers. The first
 	// reply in it is answered with the root as context, and so is each one after.
 	lunch := postParts("", "m9", "alice", false, text("lunch?")).Thread
@@ -946,8 +1001,8 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 	// planning has 10 replies after its root: five of the members', one quiet,
 	// and four answers. A member has read as far as their last post in a thread,
 	// and in the timeline as far as the last thread they opened.
-	if viewer.Timeline != 6 || viewer.Threads[planning] != 10 || viewer.Threads[reviewing.Thread] != 1 || viewer.Threads[textual.Thread] != 1 || viewer.Threads[lunch] != 7 || viewer.Threads[coffee] != 1 {
-		t.Errorf("the viewer's unread is %v, want 6 threads and what each has", viewer)
+	if viewer.Timeline != 8 || viewer.Threads[planning] != 10 || viewer.Threads[cutOnce] != 1 || viewer.Threads[cutAlways] != 1 || viewer.Threads[reviewing.Thread] != 1 || viewer.Threads[textual.Thread] != 1 || viewer.Threads[lunch] != 7 || viewer.Threads[coffee] != 1 {
+		t.Errorf("the viewer's unread is %v, want 8 threads and what each has", viewer)
 	}
 	if author.Threads[planning] != 2 || other.Threads[planning] != 1 {
 		t.Errorf("unread in the thread: alice %v, bob %v, want 2 and 1", author.Threads, other.Threads)
@@ -968,7 +1023,7 @@ func TestRoomsAnswerInThreads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if read.Timeline != 0 || read.Threads[planning] != 0 || read.Threads[reviewing.Thread] != 1 || read.Threads[textual.Thread] != 1 || read.Threads[lunch] != 7 || read.Threads[coffee] != 1 || read.Total != 10 {
+	if read.Timeline != 0 || read.Threads[planning] != 0 || read.Threads[reviewing.Thread] != 1 || read.Threads[textual.Thread] != 1 || read.Threads[lunch] != 7 || read.Threads[coffee] != 1 || read.Threads[cutOnce] != 1 || read.Threads[cutAlways] != 1 || read.Total != 12 {
 		t.Errorf("after marking read the viewer's unread is %v, want only the other threads' replies", read)
 	}
 	// A cursor behind the one the room has changes nothing, and one ahead of now
