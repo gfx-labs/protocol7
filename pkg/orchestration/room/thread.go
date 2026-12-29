@@ -38,6 +38,26 @@ var turnRetry = &temporal.RetryPolicy{
 	NonRetryableErrorTypes: []string{p7.ErrorHarnessStopped},
 }
 
+// DefaultCutRetries are the waits before each new prompt of a turn that lost
+// its model connection, as when the PDP that serves the models restarts. The
+// first is short, for a blip, and the last two cover a restart that takes a
+// minute or two.
+var DefaultCutRetries = []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute}
+
+// CutOffText is what the thread says when a turn is cut off and the retries
+// did not finish it.
+const CutOffText = "The agent was cut off. Try again."
+
+// lostModel reports whether the turn failed because the harness lost its model
+// connection or the provider was unavailable. Nothing the person asked is
+// wrong, and the same prompt may succeed later.
+func lostModel(turn p7.Turn) bool {
+	if turn.StopReason != p7.StopFailed || turn.Failure == nil {
+		return false
+	}
+	return turn.Failure.Kind == "network" || turn.Failure.Kind == "overload"
+}
+
 // ErrorSessionLost is the type of the error of a turn whose session was lost
 // and could not be opened again.
 const ErrorSessionLost = "SessionLost"
@@ -46,7 +66,9 @@ const ErrorSessionLost = "SessionLost"
 type threadRun struct {
 	state   *ThreadState
 	options Options
-	view    *Thread
+	// cutAware is set when this run's turn took the cut-off handling.
+	cutAware bool
+	view     *Thread
 	// session is the open session, mirrored in state.Session.
 	session *p7.Session
 	tools   []p7.Tool
@@ -378,7 +400,13 @@ func (t *threadRun) answer(ctx workflow.Context) {
 	cancel()
 
 	ended := &naviv1.TurnEnded{Turn: turnID, StopReason: turn.StopReason}
+	// A turn that was cut off has no answer: what the agent wrote before the
+	// cut is the middle of its work, so it is not posted as the reply, and
+	// the thread says what happened.
+	cut := err == nil && t.cutAware && (lostModel(turn) || turn.StopReason == p7.StopInterrupted)
 	switch {
+	case cut:
+		ended.Error = CutOffText
 	case err == nil && turn.StopReason == p7.StopFailed:
 		ended.Error = failedTurnError(turn)
 	case err == nil && turn.StopReason == p7.StopInterrupted:
@@ -395,6 +423,12 @@ func (t *threadRun) answer(ctx workflow.Context) {
 	state.Error = ended.Error
 	var replied *RoomMessage
 	answer := turn.Answer()
+	failed := t.cutAware && err == nil && turn.StopReason == p7.StopFailed
+	if cut {
+		answer = CutOffText
+	} else if failed {
+		answer = ""
+	}
 	if answer != "" && err == nil {
 		if replyID, err := newID(ctx); err == nil {
 			reply := &RoomMessage{
@@ -413,7 +447,7 @@ func (t *threadRun) answer(ctx workflow.Context) {
 		// is part of it.
 		state.Briefed = true
 		state.Transcript = nil
-		if turn.StopReason != p7.StopCancelled && turn.StopReason != p7.StopInterrupted {
+		if turn.StopReason != p7.StopCancelled && turn.StopReason != p7.StopInterrupted && !cut && !failed {
 			t.keepExchange(messages, answer)
 		}
 	}
@@ -442,10 +476,11 @@ func (t *threadRun) report(ctx workflow.Context, activity *ThreadActivity) {
 	}
 }
 
-// runTurn opens the session if there is none and prompts it. A session that is
-// found lost is opened again and the turn runs in a new conversation.
+// runTurn opens the session if there is none and prompts it. A turn that is
+// cut off from its model is prompted again in the same session, after a wait.
 func (t *threadRun) runTurn(turnCtx, ctx workflow.Context, turnID string, lead *Inbound, messages []*RoomMessage) (p7.Turn, error) {
 	state := t.state
+	t.cutAware = false
 	if t.session == nil {
 		state.Status = StatusOpening
 		session, err := p7.OpenSession(turnCtx, t.spec(lead))
@@ -456,14 +491,44 @@ func (t *threadRun) runTurn(turnCtx, ctx workflow.Context, turnID string, lead *
 		t.session = session
 		t.syncSession()
 	}
-	defer t.followProgress(ctx, turnID)()
+	defer t.followProgress(ctx, turnID, turnID)()
+	turn, request, err := t.promptOnce(turnCtx, ctx, turnID, lead, messages)
+	// A thread that ran this turn before the change ended it as it came, and
+	// replays so.
+	t.cutAware = workflow.GetVersion(ctx, "turn-cut-off", workflow.DefaultVersion, 1) != workflow.DefaultVersion
+	if !t.cutAware {
+		return turn, err
+	}
+	waits := t.options.CutRetries
+	if waits == nil {
+		waits = DefaultCutRetries
+	}
+	for retry := 1; err == nil && lostModel(turn) && retry <= len(waits); retry++ {
+		workflow.GetLogger(ctx).Warn("the turn was cut off from its model: prompting again", "thread", state.Id, "turn", turnID, "retry", retry, "after", waits[retry-1], "failure", failedTurnError(turn))
+		if sleepErr := workflow.Sleep(turnCtx, waits[retry-1]); sleepErr != nil {
+			// A stop came while the turn waited. Nothing is running.
+			return p7.Turn{}, sleepErr
+		}
+		request.TurnID = fmt.Sprintf("%s-retry-%d", turnID, retry)
+		stop := t.followProgress(ctx, request.TurnID, turnID)
+		turn, err = p7.PromptText(turnCtx, t.session, request)
+		stop()
+	}
+	return turn, err
+}
+
+// promptOnce sends the turn's prompt and returns what came back with the
+// request it was sent as. A session that is found lost is opened again and the
+// turn runs in a new conversation.
+func (t *threadRun) promptOnce(turnCtx, ctx workflow.Context, turnID string, lead *Inbound, messages []*RoomMessage) (p7.Turn, p7.TextPrompt, error) {
+	state := t.state
 	request, err := t.prompt(ctx, turnID, lead, messages, "")
 	if err != nil {
-		return p7.Turn{}, err
+		return p7.Turn{}, request, err
 	}
 	turn, err := p7.PromptText(turnCtx, t.session, request)
 	if err == nil || !p7.IsSessionNotFound(err) || ctx.Err() != nil || turnCtx.Err() != nil {
-		return turn, err
+		return turn, request, err
 	}
 
 	// The session has no record on its machine (its volume was replaced and
@@ -477,16 +542,17 @@ func (t *threadRun) runTurn(turnCtx, ctx workflow.Context, turnID string, lead *
 	state.Status = StatusRunning
 	if err != nil {
 		logger.Error("the lost session could not be opened again", "thread", state.Id, "session", t.session.ID, "error", err)
-		return turn, temporal.NewNonRetryableApplicationError("the session was lost and could not be opened again: "+Cause(err), ErrorSessionLost, err)
+		return turn, request, temporal.NewNonRetryableApplicationError("the session was lost and could not be opened again: "+Cause(err), ErrorSessionLost, err)
 	}
 	t.syncSession()
 	state.Recoveries++
 	state.Briefed = false
 	request, err = t.prompt(ctx, turnID, lead, messages, BriefLost)
 	if err != nil {
-		return p7.Turn{}, err
+		return p7.Turn{}, request, err
 	}
-	return p7.PromptText(turnCtx, t.session, request)
+	turn, err = p7.PromptText(turnCtx, t.session, request)
+	return turn, request, err
 }
 
 // identity is who a turn that starts with lead works for: the message's

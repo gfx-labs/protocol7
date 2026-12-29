@@ -20,6 +20,7 @@ import (
 	"github.com/gfx-labs/protocol7/pkg/domain/navi"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/room"
 	"github.com/gfx-labs/protocol7/pkg/p7"
+	naviv1 "github.com/gfx-labs/protocol7/pkg/transport/naviapi/navi/v1"
 )
 
 // hooks is what the thread's workflow was seen to do, from the fake session
@@ -45,6 +46,13 @@ type hooks struct {
 	// betweenTurns is what Author said after the turn.
 	betweenTurns *room.Author
 	thread       *room.Thread
+	// cuts is how many turns whose prompt says "cut" lose their model
+	// connection after some text, and turnIDs are the IDs of the turns that
+	// ran, in order.
+	cuts    int
+	turnIDs []string
+	// interrupt makes a turn that says "cut" end as interrupted.
+	interrupt bool
 }
 
 // threadEnvironment is a test environment that runs the real thread workflow
@@ -116,6 +124,23 @@ func threadEnvironment(t *testing.T, onReport func(workflow.Context, *room.Threa
 		if strings.Contains(request.Prompt, "wait") {
 			seen.onWait()
 			<-seen.release
+		}
+		seen.mu.Lock()
+		seen.turnIDs = append(seen.turnIDs, request.Turn)
+		cut := strings.Contains(request.Prompt, "cut") && seen.cuts > 0
+		if cut {
+			seen.cuts--
+		}
+		interrupt := seen.interrupt
+		seen.mu.Unlock()
+		if cut {
+			// The harness wrote some text, made a call and lost the model.
+			result := domain.TurnResult{Turn: request.Turn, Text: "Layout problem; let me look at the shot.", StopReason: p7.StopFailed,
+				Failure: &domain.TurnFailure{Kind: "network", Message: "read stream: connection reset by peer"}}
+			if interrupt {
+				result.StopReason, result.Failure = p7.StopInterrupted, &domain.TurnFailure{Message: "the session's processes stopped during the turn"}
+			}
+			return result, nil
 		}
 		return domain.TurnResult{Text: "answer to " + request.Prompt, Turn: request.Turn, StopReason: p7.StopEndTurn}, nil
 	}, activity.RegisterOptions{Name: domain.ActivityRunTurn})
@@ -213,4 +238,83 @@ func TestAHeldThreadDoesNotContinueAsNew(t *testing.T) {
 	defer seen.mu.Unlock()
 	require.True(t, seen.reported, "the thread waited for the hook before it continued as new")
 	require.Len(t, seen.prompts, 2, "and the message the hook posted was answered first")
+}
+
+// events returns the replies of the agent and the turn ends that the thread
+// published.
+func (h *hooks) events() (replies []string, ended []*naviv1.TurnEnded) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, event := range h.published {
+		if message := event.GetMessagePosted(); message != nil && message.Author.Kind == room.AuthorAgent {
+			replies = append(replies, room.Plain(message))
+		}
+		if turn := event.GetTurnEnded(); turn != nil {
+			ended = append(ended, turn)
+		}
+	}
+	return replies, ended
+}
+
+// A turn that loses its model connection in the middle (the PDP behind the
+// models restarted) is not finished: the thread waits and prompts the same
+// session again under a turn ID of its own, and the reply is the answer of
+// the second prompt, not the text of the first that was cut.
+func TestACutTurnIsPromptedAgain(t *testing.T) {
+	env, seen := threadEnvironment(t, nil)
+	seen.cuts = 1
+	env.RegisterDelayedCallback(func() { env.CancelWorkflow() }, 10*time.Minute)
+	env.ExecuteWorkflow(room.ThreadWorkflowName, threadWith("cut the layout"))
+
+	replies, ended := seen.events()
+	require.Equal(t, []string{"answer to Alice: cut the layout\nBob: me too"}, replies, "the text before the cut is not an answer")
+	require.Len(t, ended, 1)
+	require.Equal(t, p7.StopEndTurn, ended[0].StopReason)
+	require.Empty(t, ended[0].Error)
+	seen.mu.Lock()
+	defer seen.mu.Unlock()
+	require.Len(t, seen.turnIDs, 2, "the turn was prompted again")
+	require.NotEqual(t, seen.turnIDs[0], seen.turnIDs[1], "a repeated turn ID returns the first outcome, so the retry has its own")
+	require.Contains(t, seen.turnIDs[1], seen.turnIDs[0])
+}
+
+// A turn that is cut off every time is prompted as often as the retries say,
+// and then the thread says so and the turn is failed. What the agent wrote
+// before the cut is not posted as its answer.
+func TestATurnCutEveryTimeFails(t *testing.T) {
+	for _, interrupt := range []bool{false, true} {
+		env, seen := threadEnvironment(t, nil)
+		seen.cuts, seen.interrupt = 100, interrupt
+		env.RegisterDelayedCallback(func() { env.CancelWorkflow() }, 20*time.Minute)
+		env.ExecuteWorkflow(room.ThreadWorkflowName, threadWith("cut the layout"))
+
+		replies, ended := seen.events()
+		require.Equal(t, []string{room.CutOffText}, replies, "interrupted=%v: the thread says it was cut off and posts no half-finished text", interrupt)
+		require.Len(t, ended, 1)
+		require.Equal(t, room.CutOffText, ended[0].Error)
+		if interrupt {
+			require.Equal(t, p7.StopInterrupted, ended[0].StopReason)
+			require.Len(t, seen.turnIDs, 1, "a session whose processes are gone is not prompted again")
+		} else {
+			require.Equal(t, p7.StopFailed, ended[0].StopReason)
+			require.Len(t, seen.turnIDs, 1+len(room.DefaultCutRetries))
+		}
+	}
+}
+
+// A stop while the thread waits to prompt again ends the turn at once.
+func TestAStopEndsTheWaitToPromptAgain(t *testing.T) {
+	env, seen := threadEnvironment(t, nil)
+	seen.cuts = 100
+	env.RegisterDelayedCallback(func() { env.SignalWorkflow(room.SignalStop, &room.StopTurnRequest{}) }, 10*time.Second)
+	env.RegisterDelayedCallback(func() { env.CancelWorkflow() }, 20*time.Minute)
+	env.ExecuteWorkflow(room.ThreadWorkflowName, threadWith("cut the layout"))
+
+	replies, ended := seen.events()
+	require.Empty(t, replies)
+	require.Len(t, ended, 1)
+	require.Equal(t, p7.StopCancelled, ended[0].StopReason)
+	seen.mu.Lock()
+	defer seen.mu.Unlock()
+	require.Len(t, seen.turnIDs, 1)
 }

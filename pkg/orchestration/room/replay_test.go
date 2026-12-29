@@ -63,3 +63,23 @@ func TestRoomHistoriesReplay(t *testing.T) {
 		})
 	}
 }
+
+// The history of a thread whose turn lost its model connection, recorded on a
+// Temporal dev server from master before a cut turn was prompted again (protocol7
+// b127c99, with a turn that ends as failed with a network failure after some
+// text), replays on the workflow as it is: that run posted the text as the
+// reply, and workflow.GetVersion(turn-cut-off) says it began before the change,
+// so the thread does not wait and prompt again.
+func TestThreadHistoryBeforeCutOffReplays(t *testing.T) {
+	options := room.Options{
+		Log:    room.NewLog(nil),
+		Prompt: func(workflow.Context, *room.Turn) (room.Prompt, error) { return room.Prompt{Text: "x"}, nil },
+		Session: func(*room.Thread) p7.SessionSpec {
+			return p7.SessionSpec{Placement: p7.Placement{Backend: p7.BackendHost, Host: "rec"}}
+		},
+	}
+	replayer, err := worker.NewWorkflowReplayerWithOptions(worker.WorkflowReplayerOptions{DataConverter: p7.DataConverter()})
+	require.NoError(t, err)
+	replayer.RegisterWorkflowWithOptions(room.NewThread(options), workflow.RegisterOptions{Name: room.ThreadWorkflowName})
+	require.NoError(t, replayer.ReplayWorkflowHistoryFromJSONFile(nil, "testdata/thread-before-cut-off.json"))
+}

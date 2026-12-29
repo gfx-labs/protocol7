@@ -1,6 +1,7 @@
 package room
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"sync"
@@ -42,6 +43,9 @@ type ProgressRequest struct {
 	Session string    `json:"session"`
 	Turn    string    `json:"turn"`
 	Since   time.Time `json:"since"`
+	// Shown is the turn ID the events carry, when the turn followed is a new
+	// prompt of the turn that the room shows (a retry). Empty is Turn.
+	Shown string `json:"shown,omitempty"`
 }
 
 // progress follows one turn through the session's frames and publishes what it
@@ -108,7 +112,7 @@ func (o *Options) progress(ctx context.Context, request ProgressRequest) error {
 			Id:   fmt.Sprintf("%s/progress/%d", request.Turn, last),
 			Room: request.Room, Thread: request.Thread, Time: timestamppb.Now(),
 			Event: &naviv1.RoomEvent_TurnProgress{TurnProgress: &naviv1.TurnProgress{
-				Turn: request.Turn, Text: text, Truncated: truncated, Tools: cloneTools(tools),
+				Turn: cmp.Or(request.Shown, request.Turn), Text: text, Truncated: truncated, Tools: cloneTools(tools),
 			}},
 		}
 		dirty = false
@@ -200,7 +204,7 @@ var progressOptions = workflow.ActivityOptions{
 // followProgress starts the activity that publishes the turn's progress and
 // returns the function that ends it. It is for a thread whose app gave the
 // room a reader of frames, and does nothing for another.
-func (t *threadRun) followProgress(ctx workflow.Context, turnID string) func() {
+func (t *threadRun) followProgress(ctx workflow.Context, turnID, shown string) func() {
 	if t.options.Frames == nil || t.session == nil {
 		return func() {}
 	}
@@ -211,7 +215,7 @@ func (t *threadRun) followProgress(ctx workflow.Context, turnID string) func() {
 	}
 	follow, cancel := workflow.WithCancel(ctx)
 	workflow.ExecuteActivity(workflow.WithActivityOptions(follow, progressOptions), ActivityProgress, ProgressRequest{
-		Room: t.state.Room, Thread: t.state.Id, Session: t.session.ID, Turn: turnID, Since: workflow.Now(ctx),
+		Room: t.state.Room, Thread: t.state.Id, Session: t.session.ID, Turn: turnID, Shown: shown, Since: workflow.Now(ctx),
 	})
 	return cancel
 }
