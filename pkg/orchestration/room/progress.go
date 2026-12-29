@@ -210,7 +210,7 @@ func (t *threadRun) followProgress(ctx workflow.Context, turnID, shown string) f
 	}
 	// A thread that began before turn progress ran its turns without the
 	// activity, and replays as it did.
-	if workflow.GetVersion(ctx, "turn-progress", workflow.DefaultVersion, 1) == workflow.DefaultVersion {
+	if !turnVersion(ctx, "turn-progress", shown) {
 		return func() {}
 	}
 	follow, cancel := workflow.WithCancel(ctx)
