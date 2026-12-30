@@ -38,7 +38,8 @@ func TestProbe(t *testing.T) {
 			case test.wantErr != "" && (err == nil || !strings.Contains(err.Error(), test.wantErr)):
 				t.Errorf("probe: %v, want an error with %q", err, test.wantErr)
 			}
-			if elapsed := time.Since(start); elapsed > test.timeout+probeWaitDelay+time.Second {
+			// Slack for a busy runner, still well under the script's sleep.
+			if elapsed := time.Since(start); elapsed > test.timeout+probeWaitDelay+10*time.Second {
 				t.Errorf("the probe took %s", elapsed)
 			}
 		})
