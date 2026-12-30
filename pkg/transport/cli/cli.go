@@ -21,6 +21,7 @@ import (
 	"go.uber.org/fx"
 
 	"github.com/gfx-labs/protocol7/pkg/domain"
+	"github.com/gfx-labs/protocol7/pkg/execution/artifact"
 	"github.com/gfx-labs/protocol7/pkg/execution/session"
 	"github.com/gfx-labs/protocol7/pkg/execution/snapshot"
 	"github.com/gfx-labs/protocol7/pkg/orchestration/coreworker"
@@ -151,6 +152,10 @@ type workerCommand struct {
 	Shim      string        `name:"shim" env:"P7_SHIM" help:"Path of p7acpshim. Default: beside this executable, then PATH."`
 	Harness   harnessFlags  `embed:""`
 	Snapshots snapshotFlags `embed:""`
+	// Artifacts, with --artifact-unsigned, give a session's pod the artifact
+	// activities (artifact.Save, Get and List) on its own queue. The pod holds
+	// no key: the bucket's requests go through PDP, which signs and judges them.
+	Artifacts artifactFlags `embed:""`
 	// SessionRetention is how long a closed session's directory stays.
 	SessionRetention time.Duration `name:"session-retention" default:"24h" env:"P7_SESSION_RETENTION" help:"How long a closed session's directory (workspace, journal) stays on disk, so that its journal stays readable. A negative value keeps it for ever. A session that is open is never removed."`
 
@@ -181,11 +186,19 @@ func (c *workerCommand) options() (fx.Option, error) {
 	if snapshots.Enabled() {
 		timeout = snapshotStopTimeout
 	}
+	config := coreworker.Config{Host: host, TaskQueue: c.taskQueue, Session: c.session, Snapshots: snapshots}
+	if c.Artifacts.enabled() {
+		store, err := c.Artifacts.store()
+		if err != nil {
+			return nil, err
+		}
+		config.Artifacts = &artifact.Activities{Store: store, StateDir: stateDir}
+	}
 	options := []fx.Option{
 		fx.StopTimeout(timeout),
 		fx.Supply(
 			c.Temporal.config(),
-			coreworker.Config{Host: host, TaskQueue: c.taskQueue, Session: c.session, Snapshots: snapshots},
+			config,
 		),
 		p7fx.TemporalClient,
 		coreModule(hostSessions{StateDir: stateDir, Shim: c.Shim, Harness: c.Harness.harness(), Retention: c.SessionRetention}),
