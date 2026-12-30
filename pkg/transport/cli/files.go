@@ -27,6 +27,7 @@ type artifactFlags struct {
 	AccessKeyFile string `name:"artifact-access-key-file" env:"SELFDEV_ARTIFACT_ACCESS_KEY_FILE" help:"File that holds the access key of a key limited to the artifact bucket."`
 	SecretKeyFile string `name:"artifact-secret-key-file" env:"SELFDEV_ARTIFACT_SECRET_KEY_FILE" help:"File that holds that key's secret."`
 	TLS           bool   `name:"artifact-s3-tls" env:"SELFDEV_ARTIFACT_S3_TLS" help:"Dial the S3 service over HTTPS."`
+	Unsigned      bool   `name:"artifact-unsigned" env:"SELFDEV_ARTIFACT_UNSIGNED" help:"Send the bucket's requests with no signature and no key, for a pod whose requests go through a proxy (PDP) that holds the key, signs them and decides which it passes. Needs --artifact-s3-endpoint, and the proxy in the environment (HTTP_PROXY)."`
 	Dir           string `name:"artifact-dir" env:"SELFDEV_ARTIFACT_DIR" help:"Keep artifacts in this directory instead of a bucket, for a workstation. Overrides --artifact-s3-endpoint."`
 	MaxSize       int64  `name:"artifact-max-size" default:"268435456" env:"SELFDEV_ARTIFACT_MAX_SIZE" help:"Largest artifact in bytes, and largest unpacked directory."`
 	Retention     string `name:"artifact-retention" default:"2160h" env:"SELFDEV_ARTIFACT_RETENTION" help:"How long an artifact that is not the newest of its name and not pinned is kept. Default 90 days."`
@@ -43,6 +44,9 @@ func (f artifactFlags) enabled() bool {
 	}
 	if f.Endpoint == "" {
 		return false
+	}
+	if f.Unsigned {
+		return true
 	}
 	for _, key := range []string{f.AccessKeyFile, f.SecretKeyFile} {
 		if _, err := os.Stat(key); key != "" && errors.Is(err, fs.ErrNotExist) {
@@ -72,6 +76,8 @@ func (f artifactFlags) store() (*artifact.Store, error) {
 	switch {
 	case f.Dir != "":
 		blobs, err = artifact.NewDir(f.Dir)
+	case f.Endpoint != "" && f.Unsigned:
+		blobs, err = artifact.NewS3(artifact.S3Config{Endpoint: f.Endpoint, Bucket: f.Bucket, TLS: f.TLS, Unsigned: true})
 	case f.Endpoint != "":
 		if f.AccessKeyFile == "" || f.SecretKeyFile == "" {
 			return nil, errors.New("--artifact-access-key-file and --artifact-secret-key-file are required with --artifact-s3-endpoint")

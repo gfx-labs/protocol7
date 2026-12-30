@@ -58,6 +58,11 @@ type S3Config struct {
 	// Region is the signing region. Empty is us-east-1, which SeaweedFS
 	// accepts.
 	Region string
+	// Unsigned sends the requests with no signature, for a pod that holds no
+	// key: a proxy on the way (PDP) signs each one with the key it holds,
+	// and refuses what the caller may not do. AccessKey and SecretKey are
+	// then not needed and are not used.
+	Unsigned bool
 }
 
 type s3Blobs struct {
@@ -71,13 +76,22 @@ func NewS3(config S3Config) (Blobs, error) {
 	if config.Endpoint == "" || config.Bucket == "" {
 		return nil, errors.New("artifacts: an S3 endpoint and a bucket are required")
 	}
-	if config.AccessKey == "" || config.SecretKey == "" {
+	creds := credentials.NewStaticV4(config.AccessKey, config.SecretKey, "")
+	region := config.Region
+	if config.Unsigned {
+		creds = credentials.NewStatic("", "", "", credentials.SignatureAnonymous)
+		// Without a region the client asks the service where the bucket is,
+		// which a proxy that admits object requests only would refuse.
+		if region == "" {
+			region = "us-east-1"
+		}
+	} else if config.AccessKey == "" || config.SecretKey == "" {
 		return nil, errors.New("artifacts: the S3 access key and secret key are required")
 	}
 	client, err := minio.New(config.Endpoint, &minio.Options{
-		Creds:  credentials.NewStaticV4(config.AccessKey, config.SecretKey, ""),
+		Creds:  creds,
 		Secure: config.TLS,
-		Region: config.Region,
+		Region: region,
 		// SeaweedFS serves buckets by path.
 		BucketLookup: minio.BucketLookupPath,
 	})

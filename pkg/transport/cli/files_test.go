@@ -103,3 +103,23 @@ func waitListening(t *testing.T, address string, done <-chan int) {
 	}
 	t.Fatalf("nothing listens on %s", address)
 }
+
+// A session's pod holds no key: --artifact-unsigned turns artifacts on with
+// only the endpoint, and without it a missing key still turns them off.
+func TestArtifactFlagsUnsigned(t *testing.T) {
+	keyless := artifactFlags{Endpoint: "seaweedfs-s3.seaweedfs:8333", Bucket: "p7-artifacts", Unsigned: true, Retention: "2160h"}
+	if !keyless.enabled() {
+		t.Fatal("an unsigned store with an endpoint is on")
+	}
+	if _, err := keyless.store(); err != nil {
+		t.Fatalf("store: %v", err)
+	}
+	signed := keyless
+	signed.Unsigned = false
+	if _, err := signed.store(); err == nil {
+		t.Fatal("a signed store needs the key files")
+	}
+	if (artifactFlags{Unsigned: true}).enabled() {
+		t.Fatal("no endpoint, no artifacts")
+	}
+}

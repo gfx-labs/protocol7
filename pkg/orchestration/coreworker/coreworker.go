@@ -8,10 +8,12 @@ import (
 	"log/slog"
 	"time"
 
+	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 
 	"github.com/gfx-labs/protocol7/pkg/domain"
+	"github.com/gfx-labs/protocol7/pkg/execution/artifact"
 	"github.com/gfx-labs/protocol7/pkg/execution/snapshot"
 )
 
@@ -34,6 +36,12 @@ type Config struct {
 	// from the snapshot, if there is one and the directory is not there,
 	// before the worker polls its queue.
 	Session string
+	// Artifacts, if set, are served on the worker's queue too: the activities
+	// that save a session's files to the artifact bucket and place them in
+	// its workspace. A session's pod has no other process that can reach the
+	// workspace, so the pod's own worker answers them. The Store's bucket must
+	// be reached without a key the pod holds (artifact.S3Config.Unsigned).
+	Artifacts *artifact.Activities
 }
 
 const (
@@ -91,6 +99,12 @@ func New(config Config, temporalClient client.Client, sessions *Sessions, logger
 		MaxHeartbeatThrottleInterval: 8 * time.Second,
 	})
 	sessions.Register(temporalWorker)
+	if config.Artifacts != nil {
+		temporalWorker.RegisterActivityWithOptions(config.Artifacts.Save, activity.RegisterOptions{Name: artifact.ActivitySave})
+		temporalWorker.RegisterActivityWithOptions(config.Artifacts.Get, activity.RegisterOptions{Name: artifact.ActivityGet})
+		temporalWorker.RegisterActivityWithOptions(config.Artifacts.List, activity.RegisterOptions{Name: artifact.ActivityList})
+		logger.Info("artifacts are served", "task_queue", taskQueue)
+	}
 	return &Worker{taskQueue: taskQueue, worker: temporalWorker, logger: logger, sessions: sessions, session: config.Session, snapshots: snapshots}, nil
 }
 
