@@ -101,7 +101,7 @@ func (a Activities) Get(ctx context.Context, request GetRequest) (GetResult, err
 	if err != nil {
 		return GetResult{}, classify(err)
 	}
-	result, err := a.Store.GetTo(ctx, root, path, ref, GetOptions{Dir: isDir, Overwrite: request.Overwrite})
+	result, err := a.Store.GetToWith(ctx, root, path, ref, GetOptions{Dir: isDir, Overwrite: request.Overwrite})
 	return result, classify(err)
 }
 

@@ -148,13 +148,19 @@ type GetOptions struct {
 	Overwrite bool
 }
 
-// GetTo places an artifact in root at relative path p. A zip that a directory
-// was saved as is unpacked under p. A file is written to p, or into p when
-// that is a directory (or opts.Dir says it is), under the base of its name.
-// The bytes are checked against their digest before anything is written. A
-// file that is already there is not replaced unless opts.Overwrite, and the
+// GetTo is GetToWith that replaces what is there, which it always did. A
+// caller that has a person or an agent to ask should use GetToWith.
+func (s *Store) GetTo(ctx context.Context, root *os.Root, p string, ref Ref) (GetResult, error) {
+	return s.GetToWith(ctx, root, p, ref, GetOptions{Overwrite: true})
+}
+
+// GetToWith places an artifact in root at relative path p. A zip that a
+// directory was saved as is unpacked under p. A file is written to p, or into
+// p when that is a directory (or opts.Dir says it is), under the base of its
+// name. The bytes are checked against their digest before anything is written.
+// A file that is already there is not replaced unless opts.Overwrite, and the
 // error says so before anything is written.
-func (s *Store) GetTo(ctx context.Context, root *os.Root, p string, ref Ref, opts GetOptions) (GetResult, error) {
+func (s *Store) GetToWith(ctx context.Context, root *os.Root, p string, ref Ref, opts GetOptions) (GetResult, error) {
 	file, cleanup, err := s.Fetch(ctx, ref.Digest)
 	if err != nil {
 		return GetResult{}, err
