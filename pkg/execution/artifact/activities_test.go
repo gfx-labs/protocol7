@@ -136,3 +136,69 @@ func TestActivitiesThroughTemporal(t *testing.T) {
 		t.Fatalf("get of a missing name: %v", err)
 	}
 }
+
+// Two artifacts fetched to the same "directory" do not replace each other: a
+// path with a trailing slash is a directory even before it exists, and a file
+// that is there is never replaced unless the caller says so.
+func TestGetToADirectoryKeepsBothFiles(t *testing.T) {
+	blobs, _ := NewDir(t.TempDir())
+	stateDir := t.TempDir()
+	workspace := filepath.Join(stateDir, "sessions", "abc123", "work")
+	if err := os.MkdirAll(workspace, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{"one.txt": "first", "two.png": "second"} {
+		if err := os.WriteFile(filepath.Join(workspace, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	activities := Activities{Store: &Store{Blobs: blobs, TempDir: t.TempDir()}, StateDir: stateDir}
+	ctx := context.Background()
+	for name, path := range map[string]string{"notes/one.txt": "one.txt", "shots/two.png": "two.png"} {
+		if _, err := activities.Save(ctx, SaveRequest{Session: "abc123", Project: "selfdev", Path: path, Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(name string) string {
+		data, _ := os.ReadFile(filepath.Join(workspace, name))
+		return string(data)
+	}
+	first, err := activities.Get(ctx, GetRequest{Session: "abc123", Project: "selfdev", Name: "notes/one.txt", Path: "scratch/"})
+	if err != nil || first.Path != "scratch/one.txt" {
+		t.Fatalf("first get: %+v, %v", first, err)
+	}
+	second, err := activities.Get(ctx, GetRequest{Session: "abc123", Project: "selfdev", Name: "shots/two.png", Path: "scratch/"})
+	if err != nil || second.Path != "scratch/two.png" {
+		t.Fatalf("second get: %+v, %v", second, err)
+	}
+	if read("scratch/one.txt") != "first" || read("scratch/two.png") != "second" {
+		t.Fatalf("the directory holds %q and %q", read("scratch/one.txt"), read("scratch/two.png"))
+	}
+	// A path with no slash is a file name, as before. A second artifact to it
+	// is refused, with the way to go ahead, and the file is as it was.
+	if _, err := activities.Get(ctx, GetRequest{Session: "abc123", Project: "selfdev", Name: "notes/one.txt", Path: "scratch-file"}); err != nil {
+		t.Fatalf("get to a file name: %v", err)
+	}
+	_, err = activities.Get(ctx, GetRequest{Session: "abc123", Project: "selfdev", Name: "shots/two.png", Path: "scratch-file"})
+	var application *temporal.ApplicationError
+	if !errors.As(err, &application) || !application.NonRetryable() || !strings.Contains(err.Error(), "overwrite") {
+		t.Fatalf("a get replaced a file, or did not say how to go ahead: %v", err)
+	}
+	if read("scratch-file") != "first" {
+		t.Fatalf("the file was changed to %q", read("scratch-file"))
+	}
+	if _, err := activities.Get(ctx, GetRequest{Session: "abc123", Project: "selfdev", Name: "shots/two.png", Path: "scratch-file", Overwrite: true}); err != nil || read("scratch-file") != "second" {
+		t.Fatalf("overwrite: %v, %q", err, read("scratch-file"))
+	}
+	// A slash on a path that is a file is a mistake, not a replacement.
+	if _, err := activities.Get(ctx, GetRequest{Session: "abc123", Project: "selfdev", Name: "shots/two.png", Path: "scratch-file/"}); err == nil {
+		t.Fatal("a file was used as a directory")
+	}
+	// A directory that exists, with no slash, still takes the file inside.
+	if got, err := activities.Get(ctx, GetRequest{Session: "abc123", Project: "selfdev", Name: "shots/two.png", Path: "other/"}); err != nil || got.Path != "other/two.png" {
+		t.Fatalf("get into a new directory: %+v, %v", got, err)
+	}
+	if got, err := activities.Get(ctx, GetRequest{Session: "abc123", Project: "selfdev", Name: "notes/one.txt", Path: "other"}); err != nil || got.Path != "other/one.txt" {
+		t.Fatalf("get into an existing directory: %+v, %v", got, err)
+	}
+}
