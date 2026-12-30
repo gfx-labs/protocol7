@@ -37,6 +37,9 @@ type GetRequest struct {
 	Ref     string `json:"ref,omitempty"`
 	Name    string `json:"name,omitempty"`
 	Path    string `json:"path"`
+	// Overwrite lets the get replace a file that is already there. A path that
+	// ends in "/" is a directory, whether or not it exists yet.
+	Overwrite bool `json:"overwrite,omitempty"`
 }
 
 // ListRequest asks for the names of a project that start with Prefix.
@@ -92,11 +95,13 @@ func (a Activities) Get(ctx context.Context, request GetRequest) (GetResult, err
 	if err != nil {
 		return GetResult{}, refuse(err)
 	}
+	// WorkspacePath cleans the slash away, which says it is a directory.
+	isDir := strings.HasSuffix(strings.TrimSpace(request.Path), "/")
 	ref, err := a.resolve(ctx, request.Project, request.Ref, request.Name)
 	if err != nil {
 		return GetResult{}, classify(err)
 	}
-	result, err := a.Store.GetTo(ctx, root, path, ref)
+	result, err := a.Store.GetToWith(ctx, root, path, ref, GetOptions{Dir: isDir, Overwrite: request.Overwrite})
 	return result, classify(err)
 }
 

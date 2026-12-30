@@ -1,6 +1,7 @@
 package artifact
 
 import (
+	"archive/zip"
 	"context"
 	"errors"
 	"fmt"
@@ -136,11 +137,30 @@ type GetResult struct {
 	Dir   bool `json:"dir"`
 }
 
-// GetTo places an artifact in root at relative path p. A zip that a directory
-// was saved as is unpacked under p. A file is written to p, or into p when
-// that is a directory, under the base of its name. The bytes are checked
-// against their digest before anything is written.
+// GetOptions say how a get treats the path.
+type GetOptions struct {
+	// Dir says that the path is a directory (the agent wrote it with a
+	// trailing "/"): it is made, and a file is put in it under the base of
+	// its name, even when it does not exist yet.
+	Dir bool
+	// Overwrite lets the get replace a file that is already there. Without
+	// it a get never replaces one.
+	Overwrite bool
+}
+
+// GetTo is GetToWith that replaces what is there, which it always did. A
+// caller that has a person or an agent to ask should use GetToWith.
 func (s *Store) GetTo(ctx context.Context, root *os.Root, p string, ref Ref) (GetResult, error) {
+	return s.GetToWith(ctx, root, p, ref, GetOptions{Overwrite: true})
+}
+
+// GetToWith places an artifact in root at relative path p. A zip that a
+// directory was saved as is unpacked under p. A file is written to p, or into
+// p when that is a directory (or opts.Dir says it is), under the base of its
+// name. The bytes are checked against their digest before anything is written.
+// A file that is already there is not replaced unless opts.Overwrite, and the
+// error says so before anything is written.
+func (s *Store) GetToWith(ctx context.Context, root *os.Root, p string, ref Ref, opts GetOptions) (GetResult, error) {
 	file, cleanup, err := s.Fetch(ctx, ref.Digest)
 	if err != nil {
 		return GetResult{}, err
@@ -151,6 +171,11 @@ func (s *Store) GetTo(ctx context.Context, root *os.Root, p string, ref Ref) (Ge
 		if info, err := root.Stat(p); err == nil && !info.IsDir() {
 			return GetResult{}, invalidf("%s is a file, and the artifact is a directory", p)
 		}
+		if !opts.Overwrite {
+			if err := refuseExisting(root, p, archive); err != nil {
+				return GetResult{}, err
+			}
+		}
 		files, size, err := unzip(root, p, archive, s.maxSize())
 		if err != nil {
 			return GetResult{}, fmt.Errorf("unpack into %s: %w", p, err)
@@ -158,13 +183,26 @@ func (s *Store) GetTo(ctx context.Context, root *os.Root, p string, ref Ref) (Ge
 		result.Dir, result.Files, result.Size = true, files, size
 		return result, nil
 	}
-	if info, err := root.Stat(p); err == nil && info.IsDir() {
+	info, statErr := root.Stat(p)
+	switch {
+	case statErr == nil && info.IsDir(), opts.Dir:
+		if statErr == nil && !info.IsDir() {
+			return GetResult{}, invalidf("%s is a file, but the path ends in a slash", p)
+		}
 		base := path.Base(ref.Name)
 		if ref.Name == "" {
 			base = ref.Digest
 		}
 		p = path.Join(p, base)
 		result.Path = p
+	}
+	if existing, err := root.Lstat(p); err == nil {
+		if existing.IsDir() {
+			return GetResult{}, invalidf("%s is a directory: end the path with a slash to put the file inside it", p)
+		}
+		if !opts.Overwrite {
+			return GetResult{}, alreadyThere(p)
+		}
 	}
 	if dir := path.Dir(p); dir != "." {
 		if err := root.MkdirAll(dir, 0o755); err != nil {
@@ -177,6 +215,26 @@ func (s *Store) GetTo(ctx context.Context, root *os.Root, p string, ref Ref) (Ge
 	}
 	result.Size, result.Files = size, 1
 	return result, nil
+}
+
+// alreadyThere is the refusal to replace a file.
+func alreadyThere(p string) error {
+	return invalidf("%s already exists, and a get does not replace a file: give another path, or set overwrite to replace it", p)
+}
+
+// refuseExisting fails when unpacking archive under dest would replace a
+// file, naming the first one.
+func refuseExisting(root *os.Root, dest string, archive *zip.Reader) error {
+	for _, file := range archive.File {
+		if file.FileInfo().IsDir() || !filepath.IsLocal(filepath.FromSlash(file.Name)) {
+			continue
+		}
+		target := path.Join(dest, file.Name)
+		if _, err := root.Lstat(target); err == nil {
+			return alreadyThere(target)
+		}
+	}
+	return nil
 }
 
 // workspaceError tells the agent what a refusal of the root means.

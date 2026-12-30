@@ -306,21 +306,25 @@ func TestWorkspaceSaveAndGet(t *testing.T) {
 		}
 
 		ref, _ := ParseRef(file.Ref)
-		got, err := store.GetTo(ctx, root, "in/home.png", ref)
+		got, err := store.GetToWith(ctx, root, "in/home.png", ref, GetOptions{})
 		if err != nil || got.Files != 1 || got.Path != "in/home.png" {
 			t.Fatalf("get file: %+v, %v", got, err)
 		}
 		if data, _ := os.ReadFile(filepath.Join(workspace, "in/home.png")); string(data) != "png-bytes" {
 			t.Fatalf("file holds %q", data)
 		}
-		// Into a directory, under the name.
-		got, err = store.GetTo(ctx, root, "in", ref)
+		// Into a directory, under the name. The file is already there, and a
+		// get does not replace it unless asked to.
+		if _, err = store.GetToWith(ctx, root, "in", ref, GetOptions{}); err == nil || !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "overwrite") {
+			t.Fatalf("a get replaced a file: %v", err)
+		}
+		got, err = store.GetToWith(ctx, root, "in", ref, GetOptions{Overwrite: true})
 		if err != nil || got.Path != "in/home.png" {
 			t.Fatalf("get into a directory: %+v, %v", got, err)
 		}
 
 		dirRef, _ := ParseRef(dir.Ref)
-		got, err = store.GetTo(ctx, root, "copy", dirRef)
+		got, err = store.GetToWith(ctx, root, "copy", dirRef, GetOptions{})
 		if err != nil || !got.Dir || got.Files != 2 {
 			t.Fatalf("get dir: %+v, %v", got, err)
 		}
@@ -335,8 +339,15 @@ func TestWorkspaceSaveAndGet(t *testing.T) {
 				t.Fatalf("%s was saved", absent)
 			}
 		}
-		if _, err := store.GetTo(ctx, root, "in/home.png", dirRef); err == nil {
+		if _, err := store.GetToWith(ctx, root, "in/home.png", dirRef, GetOptions{}); err == nil {
 			t.Fatal("a directory was unpacked over a file")
+		}
+		// Unpacking again would replace its files.
+		if _, err := store.GetToWith(ctx, root, "copy", dirRef, GetOptions{}); err == nil || !errors.Is(err, ErrInvalid) {
+			t.Fatalf("a directory was unpacked over its own files: %v", err)
+		}
+		if got, err := store.GetToWith(ctx, root, "copy", dirRef, GetOptions{Overwrite: true}); err != nil || got.Files != 2 {
+			t.Fatalf("unpack with overwrite: %+v, %v", got, err)
 		}
 	})
 }
@@ -370,7 +381,7 @@ func TestWorkspaceRefusesEscapes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.GetTo(ctx, root, "link/planted", Ref{Digest: version.Digest}); err == nil {
+	if _, err := store.GetToWith(ctx, root, "link/planted", Ref{Digest: version.Digest}, GetOptions{}); err == nil {
 		t.Error("wrote through a link that leaves the workspace")
 	}
 	if _, err := os.Stat(filepath.Join(outside, "planted")); err == nil {
